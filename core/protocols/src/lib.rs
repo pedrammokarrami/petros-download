@@ -137,15 +137,17 @@ mod tests {
         assert_eq!(http.unwrap().name(), "http");
 
         let ftp = registry
-            .adapter_for(&Url::parse("ftp://example.com/a.zip").unwrap())
-            .unwrap_err();
+            .adapter_for(&Url::parse("ftp://example.com/archive.zip").unwrap())
+            .err()
+            .expect("ftp should be rejected");
         let text = ftp.to_string();
         assert!(text.contains("ftp"), "{text}");
         assert!(text.contains("not compiled into this build"), "{text}");
 
         let magnet = registry
             .adapter_for(&Url::parse("magnet:?xt=urn:btih:0123456789abcdef").unwrap())
-            .unwrap_err();
+            .err()
+            .expect("magnet should be rejected");
         assert!(magnet.to_string().contains("BitTorrent"));
     }
 }
