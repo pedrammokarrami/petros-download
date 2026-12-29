@@ -82,6 +82,24 @@ impl TestServer {
         }
     }
 
+    pub fn hls_url(&self, segs: u64, seg_size: u64) -> String {
+        self.url(&format!("/hls/playlist.m3u8?segs={segs}&seg_size={seg_size}"))
+    }
+
+    pub fn hls_master_url(&self, segs: u64, seg_size: u64) -> String {
+        self.url(&format!("/hls/master.m3u8?segs={segs}&seg_size={seg_size}"))
+    }
+
+    pub fn hls_live_url(&self, segs: u64, seg_size: u64) -> String {
+        self.url(&format!(
+            "/hls/playlist.m3u8?segs={segs}&seg_size={seg_size}&live=1"
+        ))
+    }
+
+    pub fn dash_url(&self, segs: u64, seg_size: u64) -> String {
+        self.url(&format!("/dash/manifest.mpd?segs={segs}&seg_size={seg_size}"))
+    }
+
     pub fn requests(&self) -> usize {
         self.state.requests.load(Ordering::Relaxed)
     }
@@ -174,12 +192,16 @@ fn respond(
     }
 
     let Some(size_text) = path.strip_prefix("/file/") else {
+        if let Some(result) = serve_stream_routes(stream, &params, path) {
+            return result;
+        }
         stream.write_all(
             b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         )?;
         return Ok(());
     };
     let total: u64 = size_text.parse().unwrap_or(0);
+    let pattern_offset = number("start", 0) as u64;
 
     if let Some(code_text) = query_get(&params, "status") {
         let code: u16 = code_text.parse().unwrap_or(500);
@@ -306,7 +328,7 @@ fn respond(
     let mut remaining = to_send;
     while remaining > 0 {
         let n = remaining.min(chunk as u64) as usize;
-        let block = pattern_block(position, n);
+        let block = pattern_block(pattern_offset + position, n);
         if stream.write_all(&block).is_err() || stream.flush().is_err() {
             return Ok(());
         }
@@ -318,6 +340,102 @@ fn respond(
     }
     Ok(())
 }
+
+fn send_bytes(
+    stream: &mut TcpStream,
+    status: &str,
+    content_type: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
+    let head = format!(
+        "{status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(body)
+}
+
+/// HLS playlists and DASH manifests that point back at this server.
+fn serve_stream_routes(
+    stream: &mut TcpStream,
+    params: &HashMap<&str, &str>,
+    path: &str,
+) -> Option<std::io::Result<()>> {
+    let number = |name: &str, default: usize| -> usize {
+        query_get(params, name)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    match path {
+        "/hls/playlist.m3u8" => {
+            let segs = number("segs", 3).max(1);
+            let seg_size = number("seg_size", 4096).max(1);
+            let mut body = String::from(
+                "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n",
+            );
+            for i in 0..segs {
+                body.push_str("#EXTINF:1.0,\n");
+                body.push_str(&format!("/file/{seg_size}?start={}\n", i * seg_size));
+            }
+            if number("live", 0) == 0 {
+                body.push_str("#EXT-X-ENDLIST\n");
+            }
+            Some(send_bytes(
+                stream,
+                "HTTP/1.1 200 OK",
+                "application/vnd.apple.mpegurl",
+                body.as_bytes(),
+            ))
+        }
+        "/hls/master.m3u8" => {
+            let segs = number("segs", 3).max(1);
+            let seg_size = number("seg_size", 4096).max(1);
+            let body = format!(
+                "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000,RESOLUTION=426x240\n/hls/playlist.m3u8?segs=2&seg_size=64\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1280x720\n/hls/playlist.m3u8?segs={segs}&seg_size={seg_size}\n"
+            );
+            Some(send_bytes(
+                stream,
+                "HTTP/1.1 200 OK",
+                "application/vnd.apple.mpegurl",
+                body.as_bytes(),
+            ))
+        }
+        "/dash/manifest.mpd" => {
+            let segs = number("segs", 3).max(1);
+            let seg_size = number("seg_size", 4096).max(1);
+            let body = format!(
+                "<?xml version=\"1.0\"?>\n<MPD type=\"static\" mediaPresentationDuration=\"PT{segs}S\"><Period><AdaptationSet mimeType=\"video/mp4\"><Representation id=\"low\" bandwidth=\"1000\"><SegmentTemplate timescale=\"1\" duration=\"1\" startNumber=\"1\" media=\"/dash/seg$Number$.m4s?seg_size=64\"/></Representation><Representation id=\"v1\" bandwidth=\"800000\" mimeType=\"video/mp4\"><SegmentTemplate timescale=\"1\" duration=\"1\" startNumber=\"1\" initialization=\"/dash/init\" media=\"/dash/seg$Number$.m4s?seg_size={seg_size}\"/></Representation></AdaptationSet></Period></MPD>\n"
+            );
+            Some(send_bytes(
+                stream,
+                "HTTP/1.1 200 OK",
+                "application/dash+xml",
+                body.as_bytes(),
+            ))
+        }
+        "/dash/init" => Some(send_bytes(
+            stream,
+            "HTTP/1.1 200 OK",
+            "video/mp4",
+            &DASH_INIT_BYTES,
+        )),
+        other => {
+            let rest = other.strip_prefix("/dash/seg")?.strip_suffix(".m4s")?;
+            let index: u64 = rest.parse().ok()?;
+            let seg_size = number("seg_size", 4096).max(1) as u64;
+            let offset = index.saturating_sub(1) * seg_size;
+            Some(send_bytes(
+                stream,
+                "HTTP/1.1 200 OK",
+                "video/mp4",
+                &pattern_block(offset, seg_size as usize),
+            ))
+        }
+    }
+}
+
+/// Deterministic DASH initialization segment used by the test harness.
+pub const DASH_INIT_BYTES: [u8; 4] = [0xde, 0xad, 0xbe, 0xef];
 
 fn query_get<'a>(params: &HashMap<&'a str, &'a str>, name: &str) -> Option<&'a str> {
     params.get(name).copied()

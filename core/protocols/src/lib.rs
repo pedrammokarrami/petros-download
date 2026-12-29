@@ -16,10 +16,15 @@ use ude_net::{HttpClient, NetConfig, NetError};
 
 pub use ude_net::{ByteStream, Fetched, ProbeInfo};
 
+mod streaming;
+pub use streaming::{DashAdapter, HlsAdapter};
+
 #[derive(Debug, Error)]
 pub enum ProtocolError {
     #[error("protocol '{scheme}' cannot be downloaded by this build: {reason}")]
     Unsupported { scheme: String, reason: &'static str },
+    #[error("cannot download this resource: {0}")]
+    UnsupportedResource(String),
     #[error(transparent)]
     Net(#[from] NetError),
 }
@@ -97,6 +102,17 @@ impl ProtocolRegistry {
     pub fn http_only(cfg: NetConfig) -> Result<Self, NetError> {
         let client = Arc::new(HttpClient::new(cfg)?);
         Ok(Self::new(vec![Arc::new(HttpAdapter::new(client))]))
+    }
+
+    /// Registry with every adapter compiled into the workspace: HTTP/HTTPS,
+    /// HLS playlists and MPEG-DASH manifests.
+    pub fn default_adapters(cfg: NetConfig) -> Result<Self, NetError> {
+        let client = Arc::new(HttpClient::new(cfg)?);
+        Ok(Self::new(vec![
+            Arc::new(HttpAdapter::new(client.clone())),
+            Arc::new(HlsAdapter::new(client.clone())),
+            Arc::new(DashAdapter::new(client)),
+        ]))
     }
 
     pub fn adapter_names(&self) -> Vec<&'static str> {

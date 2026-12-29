@@ -750,7 +750,7 @@ impl Engine {
             None => Store::open_in_memory()?,
         };
         let max_concurrent = cfg.max_concurrent_tasks.max(1);
-        let registry = ProtocolRegistry::http_only(cfg.net.clone())?;
+        let registry = ProtocolRegistry::default_adapters(cfg.net.clone())?;
         let limiter = Arc::new(RateLimiter::new(cfg.bandwidth_limit_bps));
         let (events, _) = broadcast::channel(1024);
         let inner = Arc::new(Inner {

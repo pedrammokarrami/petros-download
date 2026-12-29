@@ -12,8 +12,12 @@ path = "src/lib.rs"
 
 [dependencies]
 tokio.workspace = true
+reqwest = { workspace = true, features = ["json"] }
+serde_json.workspace = true
 ude-sdk = { path = "../../sdk/rust" }
 ude-engine = { path = "../../core/engine" }
 ude-integrity = { path = "../../core/integrity" }
 ude-security = { path = "../../core/security" }
 ude-storage = { path = "../../core/storage" }
+ude-local-service = { path = "../../integrations/local-service" }
+ude-mcp = { path = "../../integrations/mcp" }

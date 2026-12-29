@@ -9,6 +9,8 @@ members = [
     "core/engine",
     "sdk/rust",
     "integrations/cli",
+    "integrations/local-service",
+    "integrations/mcp",
     "tests/integration",
 ]
 
@@ -34,6 +36,8 @@ sha2 = "0.10"
 blake3 = "1.5"
 url = "2"
 async-trait = "0.1"
+sha1 = "0.10"
+base64 = "0.22"
 
 [profile.release]
 opt-level = 3

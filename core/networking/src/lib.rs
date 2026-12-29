@@ -278,6 +278,22 @@ impl HttpClient {
         })
     }
 
+    /// Fetch a small text resource (HLS playlists, DASH manifests).
+    pub async fn fetch_text(&self, url: &Url) -> Result<String, NetError> {
+        self.cfg.url_policy.check_url(url)?;
+        let req = self.request(url).timeout(self.cfg.probe_timeout);
+        let resp = req.send().await.map_err(map_reqwest)?;
+        let status = resp.status();
+        let final_url = resp.url().to_string();
+        if !status.is_success() {
+            return Err(NetError::Status {
+                status: status.as_u16(),
+                url: final_url,
+            });
+        }
+        resp.text().await.map_err(map_reqwest)
+    }
+
     /// Fetch the whole resource or an inclusive byte range.
     pub async fn fetch(&self, url: &Url, range: Option<(u64, u64)>) -> Result<Fetched, NetError> {
         self.cfg.url_policy.check_url(url)?;

@@ -93,8 +93,11 @@ pub(crate) async fn run_task(
     rec.total_size = probe.total_size.or(rec.total_size);
     rec.range_supported = Some(probe.range_supported);
     // A server-provided filename replaces the placeholder used when the URL
-    // itself carried no name.
-    if rec.filename == "download" {
+    // itself carried no name, and replaces manifest names for stream adapters.
+    if rec.filename == "download"
+        || rec.filename.ends_with(".m3u8")
+        || rec.filename.ends_with(".mpd")
+    {
         if let Some(name) = &probe.filename {
             rec.filename = sanitize_filename(name);
         }

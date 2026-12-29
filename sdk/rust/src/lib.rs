@@ -203,3 +203,23 @@ impl DownloadTask {
         self.engine.delete(&self.id, delete_file).await
     }
 }
+
+/// True when `candidate` is `root` or below it, folded lexically (`.` and
+/// `..` resolved without touching the filesystem). Used by the local service
+/// and the MCP server so a caller cannot pick an arbitrary directory.
+pub fn is_within_directory(root: &std::path::Path, candidate: &std::path::Path) -> bool {
+    fn normalize(path: &std::path::Path) -> std::path::PathBuf {
+        let mut out = std::path::PathBuf::new();
+        for component in path.components() {
+            match component {
+                std::path::Component::ParentDir => {
+                    out.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => out.push(other.as_os_str()),
+            }
+        }
+        out
+    }
+    normalize(candidate).starts_with(normalize(root))
+}

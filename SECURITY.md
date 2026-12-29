@@ -38,6 +38,20 @@ vulnerability). Include the version, the platform, a minimal reproduction and th
 - **Hostile headers** — `Content-Disposition` parsing does not trust the server; the
   filename is sanitized exactly like a URL-derived one.
 
+## Local service and MCP permission model
+
+- `ude-service` refuses to bind anything but a loopback address and refuses tokens shorter than
+  16 characters. Every route, including the WebSocket `/events` stream, requires
+  `Authorization: Bearer <token>`.
+- Callers may name a download `directory`, but it must resolve inside the engine's download
+  directory (`is_within_directory` folds `.` and `..` lexically first). There is no route
+  that reads, lists or deletes arbitrary paths: `DELETE` only removes a task's own files.
+- `ude-mcp` (stdio JSON-RPC) exposes the same guarded operations as tools; it applies the same
+  directory rule and otherwise works only on task ids. It allows private-network URLs only
+  when `UDE_ALLOW_PRIVATE=1` is set, keeping the secure default.
+- Neither surface starts automatically: an embedding application that does not spawn them
+  has no network listener at all.
+
 ## Known gaps (planned, tracked, not claimed as done)
 
 - A public hostname that resolves to a private address is not pinned after DNS resolution

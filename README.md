@@ -27,6 +27,9 @@ extension, MCP) is planned, not built — see [Roadmap](#roadmap-and-what-is-not
 | SHA-256 / SHA-512 / BLAKE3 verification before finalizing | working | `core/integrity` |
 | Priority scheduler + concurrency cap + global bandwidth limit | working | `core/engine` |
 | SSRF / private-network / path-traversal / hostile filename protection | working | `core/security` |
+| HLS (`.m3u8`) and MPEG-DASH (`.mpd`) playlists downloaded into one file | working | `core/protocols/src/streaming.rs` |
+| Optional loopback local service (HTTP + WebSocket events, bearer token) | working | `integrations/local-service` |
+| Optional MCP server (stdio JSON-RPC) for AI agents | working | `integrations/mcp` |
 | Rust SDK + CLI + third-party embedding example | working | `sdk/rust`, `integrations/cli` |
 | Desktop UI, mobile apps, TypeScript/Swift/Kotlin SDKs, FTP/SFTP/BitTorrent/HLS/DASH, yt-dlp, MCP, browser extension | **not built yet** | see roadmap |
 
@@ -85,6 +88,8 @@ core/protocols     ProtocolAdapter trait + registry + HTTP adapter
 core/engine        the engine: types, scheduler, task runner, segmentation pool
 sdk/rust           DownloadEngine / DownloadTask facade + embedding example
 integrations/cli   `ude` command line tool
+integrations/local-service  optional loopback HTTP + WebSocket service (`ude-service`)
+integrations/mcp   optional MCP server over stdio (`ude-mcp`)
 tests/integration  loopback HTTP test server + integration tests
 docs/              architecture decision records and research
 .github/workflows  cross-platform CI (Linux, macOS, Windows)
