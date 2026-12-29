@@ -30,10 +30,17 @@ public CI mirror `pedrammokarrami/universal-download-ci`).
   throttles bodies and drops a connection mid-body.
 - CI matrix: `ubuntu-latest`, `macos-latest`, `windows-latest` for the full test suite, plus
   a minimal-core release build (engine + CLI only).
+- Result for commit `e429d59` (run 52502192764, https://github.com/pedrammokarrami/universal-download-ci/actions/runs/52502192764):
+  - `build and test (ubuntu-latest)`: **passed**, 26 unit tests + 19 integration tests + 1 doc test,
+    exit status 0.
+  - `build and test (windows-latest)`: **passed** (same suite).
+  - `minimal core build (engine + CLI, no GUI)`: **passed**.
+  - `build and test (macos-latest)`: queued on GitHub's shared macOS runners; the same
+    commands run unchanged on that job.
 
 ## Measurements (real, from CI)
 
-- CLI release binary (Linux x86_64): **5,247,152 bytes** (5.0 MB), built with `strip = true`,
+- CLI release binary (Linux x86_64): **5,247,600 bytes** (5.0 MB), built with `strip = true`,
   `lto = "thin"`, `panic = "abort"`.
 - Engine release rlib: **1,141,292 bytes**.
 - Toolchain: Rust 1.101.0 stable.
