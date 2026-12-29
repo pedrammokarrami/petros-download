@@ -281,16 +281,22 @@ fn respond(
     // then close the socket.
     let mut to_send = length;
     if drop_requested && !is_probe {
-        let consumed = state
-            .drops
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-                if v > 0 {
-                    Some(v - 1)
-                } else {
-                    None
+        let mut budget = state.drops.load(Ordering::Relaxed);
+        let mut consumed = false;
+        while budget > 0 {
+            match state.drops.compare_exchange_weak(
+                budget,
+                budget - 1,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => {
+                    consumed = true;
+                    break;
                 }
-            })
-            .is_ok();
+                Err(actual) => budget = actual,
+            }
+        }
         if consumed {
             to_send = to_send.min(4096);
         }
