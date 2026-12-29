@@ -164,10 +164,11 @@ fn ipv6_is_non_public(ip: Ipv6Addr) -> bool {
     let seg = ip.segments();
     let unique_local = (seg[0] & 0xfe00) == 0xfc00; // fc00::/7
     let link_local = (seg[0] & 0xffc0) == 0xfe80; // fe80::/10
-    let documentation = seg[0] == 0x2001 && seg[1] == 0x0db8;
-    ip.is_loopback()
-        || ip.is_unspecified()
-        || ip.is_multicast()
+    let documentation = seg[0] == 0x2001 && seg[1] == 0x0db8; // 2001:db8::/32
+    let multicast = (seg[0] & 0xff00) == 0xff00; // ff00::/8
+    ip == Ipv6Addr::LOCALHOST
+        || ip == Ipv6Addr::UNSPECIFIED
+        || multicast
         || unique_local
         || link_local
         || documentation

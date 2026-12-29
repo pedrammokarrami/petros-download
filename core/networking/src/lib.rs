@@ -130,7 +130,6 @@ pub struct ProbeInfo {
     pub filename: Option<String>,
 }
 
-#[derive(Debug)]
 pub struct Fetched {
     pub status: u16,
     pub final_url: String,
