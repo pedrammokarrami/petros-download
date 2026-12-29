@@ -8,3 +8,4 @@
 node_modules/
 browser/dist/
 benchmarks/results/*.csv
+!benchmarks/results/latest-linux.csv

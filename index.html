@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Universal Download Engine — Benchmark Report</title>
+<style>
+  :root { color-scheme: dark; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(1200px 600px at 20% -10%, #1d2b46 0%, #0a0e16 55%, #05070b 100%); color: #e8eefc; }
+  .shell { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 6px; }
+  h2 { font-size: 15px; font-weight: 600; margin: 28px 0 10px; color: #a9b8d6; text-transform: uppercase; letter-spacing: 0.08em; }
+  p, li { font-size: 13px; line-height: 1.55; color: #9fb0cf; }
+  .card { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.09); border-radius: 18px; padding: 18px 20px; backdrop-filter: blur(20px); margin-top: 18px; }
+  .muted { color: #7f92b3; }
+  .badge { display: inline-block; font-size: 11px; padding: 3px 9px; border-radius: 999px; background: rgba(110,170,255,0.16); color: #bcd6ff; border: 1px solid rgba(110,170,255,0.3); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  th { color: #8ea3c8; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; border-radius: 999px; background: rgba(255,255,255,0.07); overflow: hidden; min-width: 80px; }
+  .bar > span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #3f8cff, #7f5bff); }
+  .bar.alt > span { background: linear-gradient(90deg, #35c48a, #2aa6c9); }
+  .empty { padding: 26px; text-align: center; color: #8ea3c8; }
+  code { background: rgba(255,255,255,0.07); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
+  footer { margin-top: 34px; font-size: 12px; color: #6b7d9c; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <span class="badge">measured by CI, not by this page</span>
+  <h1>Universal Download Engine — real benchmark report</h1>
+  <p>Every number on this page comes from a committed raw CSV produced by the <code>ude-bench</code>
+     harness running in GitHub Actions on a real runner (release build), downloading identical files from
+     a controlled loopback HTTP server. This page only reads and draws that CSV; the browser you are
+     viewing it in does none of the measuring.</p>
+
+  <div class="card" id="status">Loading results…</div>
+
+  <div class="card" id="results" hidden>
+    <div id="meta" class="muted" style="font-size:12px"></div>
+    <h2>Throughput (MiB/s, higher is better)</h2>
+    <div style="overflow-x:auto"><table id="table">
+      <thead><tr>
+        <th>scenario</th><th class="num">connections</th><th class="num">size (MiB)</th>
+        <th class="num">time (ms)</th><th class="num">avg MiB/s</th><th class="num">peak MiB/s</th>
+        <th>verified</th><th>bar</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">Methodology and limits</h2>
+    <p>The harness downloads 2 MiB and 8 MiB files with 1 and 4 connections, checks the SHA-256 of every
+       result, measures engine cold start, samples peak throughput, runs <code>curl</code> and
+       <code>aria2c</code> against the same URLs when they are installed, and reports the process peak RSS
+       on Linux. The HTTP server runs in the same process as the client, so absolute numbers reflect
+       shared-CPU loopback throughput; use them to compare the engine's 1 vs 4 connections and against
+       curl/aria2 on the same runner, not as a claim about any network.</p>
+    <p>Raw data: <code>benchmarks/results/latest-linux.csv</code> (written back by the CI benchmark job),
+       plus per-OS CSV artifacts on each workflow run.</p>
+  </div>
+
+  <footer>Universal Download Engine · MIT · <a href="https://github.com/pedrammokarrami/universal-download-ci/actions" style="color:#7fb0ff">CI runs</a></footer>
+</div>
+<script type="module">
+const statusEl = document.getElementById("status");
+const resultsEl = document.getElementById("results");
+const rowsEl = document.getElementById("rows");
+
+function parseCsv(text) {
+  const lines = text.trim().split(/\r?\n/);
+  if (lines.length < 2) return [];
+  const headers = lines[0].split(",");
+  return lines.slice(1).map((line) => {
+    const cells = line.split(",");
+    const row = {};
+    headers.forEach((h, i) => { row[h.trim()] = (cells[i] ?? "").trim(); });
+    return row;
+  });
+}
+
+function render(rows) {
+  const measured = rows.filter((r) => ["ude", "curl", "aria2c"].includes(r.scenario));
+  const max = Math.max(...measured.map((r) => Number(r.avg_mb_s) || 0), 0.01);
+  const meta = rows.filter((r) => !["ude", "curl", "aria2c"].includes(r.scenario));
+  document.getElementById("meta").textContent = meta
+    .map((r) => `${r.scenario}: ${r.note}`).join(" · ") || "";
+  rowsEl.replaceChildren();
+  for (const row of measured) {
+    const tr = document.createElement("tr");
+    const avg = Number(row.avg_mb_s) || 0;
+    const cells = [
+      [row.scenario, ""], [row.connections, "num"], [(Number(row.size_bytes) / 1048576).toFixed(0), "num"],
+      [Number(row.elapsed_ms).toFixed(0), "num"], [avg.toFixed(2), "num"],
+      [row.peak_mb_s && Number(row.peak_mb_s) > 0 ? Number(row.peak_mb_s).toFixed(2) : "—", "num"],
+      [row.verified === "true" ? "yes" : "no", ""],
+    ];
+    for (const [value, cls] of cells) {
+      const td = document.createElement("td");
+      td.textContent = value;
+      if (cls) td.className = cls;
+      tr.append(td);
+    }
+    const barTd = document.createElement("td");
+    const bar = document.createElement("div");
+    bar.className = "bar" + (row.scenario === "ude" ? "" : " alt");
+    const fill = document.createElement("span");
+    fill.style.width = `${Math.max(2, (avg / max) * 100)}%`;
+    bar.append(fill);
+    barTd.append(bar);
+    tr.append(barTd);
+    rowsEl.append(tr);
+  }
+}
+
+try {
+  const response = await fetch("./benchmarks/results/latest-linux.csv", { cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const rows = parseCsv(await response.text());
+  if (rows.length === 0) throw new Error("no rows yet");
+  render(rows);
+  statusEl.hidden = true;
+  resultsEl.hidden = false;
+} catch (error) {
+  statusEl.innerHTML = `<div class="empty">No committed benchmark CSV yet (${String(error.message ?? error)}).<br>
+    The CI benchmark job writes <code>benchmarks/results/latest-linux.csv</code> after its next run.</div>`;
+}
+</script>
+</body>
+</html>
