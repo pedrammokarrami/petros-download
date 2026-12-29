@@ -68,7 +68,8 @@ async function resolveMediaUrl(url) {
   const id = match[1];
   const name = `youtube-${id}.mp4`;
   try {
-    const response = await fetch(`./api/resolve?url=${encodeURIComponent(url)}`, {
+    const response = await fetch(`./api/resolve?url=${encodeURIComponent(url)}&_=${Date.now()}`, {
+      cache: "no-store",
       signal: AbortSignal.timeout(120000),
     });
     if (response.ok) {
