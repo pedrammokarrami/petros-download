@@ -21,7 +21,8 @@
   .list { margin-top: 22px; display: grid; gap: 10px; }
   .card { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.09); border-radius: 16px; padding: 12px 14px; backdrop-filter: blur(18px); }
   .row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
-  .name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: left; }
+  .name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: left; }
+  .row > button { flex: none; }
   .meta { font-size: 11px; color: #8ea3c8; direction: ltr; text-align: left; }
   .bar { height: 8px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin: 8px 0; }
   .bar > span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #3f8cff, #7f5bff); transition: width 0.2s linear; }
