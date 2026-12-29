@@ -26,8 +26,16 @@ const FFMPEG =
   "";
 // The streams handed out by `yt-dlp -J` are signed for the server's own IP and
 // expire, and fetching them by hand answers 403, so the server lets yt-dlp
-// itself download and merge the two streams.
-const MERGE_FORMAT = "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b";
+// itself download and merge the two streams. YouTube's HLS (m3u8) formats and
+// 1080p+ streams answer 403 from this server's IP often enough that the job
+// tries a cascade: direct-https 720p first, then lower heights, then anything.
+const FORMATS = [
+  "bv*[height<=720][protocol=https][vcodec^=avc1]+ba[protocol=https]/bv*[height<=720][protocol=https]+ba[protocol=https]/b[height<=720][protocol=https]",
+  "bv*[height<=720]+ba/b[height<=720]/b",
+  "bv*[height<=480][protocol=https]+ba[protocol=https]/b[height<=480][protocol=https]",
+  "bv*[height<=360][protocol=https]+ba[protocol=https]/b[height<=360][protocol=https]",
+  "b[protocol=https]/b",
+];
 const JOB_TTL_MS = 3 * 3600 * 1000;
 
 const jobs = new Map();
@@ -81,57 +89,67 @@ function startJob(source, title) {
   jobs.set(id, job);
   const dir = jobDir(id);
   fs.mkdirSync(dir, { recursive: true });
-  const args = [
-    "--no-playlist",
-    "--no-warnings",
-    "--newline",
-    "-f",
-    MERGE_FORMAT,
-    "--merge-output-format",
-    "mkv",
-    "-o",
-    path.join(dir, "video.%(ext)s"),
-  ];
-  if (FFMPEG) args.push("--ffmpeg-location", FFMPEG);
-  args.push(source);
-  job.promise = new Promise((resolve) => {
-    const child = spawn(YTDLP, args);
-    let errors = "";
-    const progress = (chunk) => {
-      const lines = String(chunk).split(/\r?\n/);
-      for (const line of lines) {
-        const match = /\[download\]\s+(\d+(?:\.\d+)?)%/.exec(line);
-        if (match) job.pct = Math.min(100, Math.floor(Number(match[1])));
-        if (/\[Merger\]|\[VideoRemuxer\]/.test(line)) job.pct = 100;
-        if (/^ERROR:/.test(line.trim())) errors = line.trim();
-      }
-    };
-    child.stdout.on("data", progress);
-    child.stderr.on("data", (chunk) => {
-      errors += chunk;
-      progress(chunk);
+  const attempt = (format) =>
+    new Promise((resolve) => {
+      const args = [
+        "--no-playlist",
+        "--no-warnings",
+        "--newline",
+        "--retries",
+        "5",
+        "--socket-timeout",
+        "30",
+        "-f",
+        format,
+        "--merge-output-format",
+        "mkv",
+        "-o",
+        path.join(dir, "video.%(ext)s"),
+      ];
+      if (FFMPEG) args.push("--ffmpeg-location", FFMPEG);
+      args.push(source);
+      const child = spawn(YTDLP, args);
+      let errors = "";
+      const progress = (chunk) => {
+        const lines = String(chunk).split(/\r?\n/);
+        for (const line of lines) {
+          const match = /\[download\]\s+(\d+(?:\.\d+)?)%/.exec(line);
+          if (match) job.pct = Math.min(100, Math.floor(Number(match[1])));
+          if (/\[Merger\]|\[VideoRemuxer\]/.test(line)) job.pct = 100;
+          if (/^ERROR:/.test(line.trim())) errors = line.trim();
+        }
+      };
+      child.stdout.on("data", progress);
+      child.stderr.on("data", (chunk) => {
+        errors += chunk;
+        progress(chunk);
+      });
+      child.on("error", (error) => resolve({ code: -1, error: `yt-dlp: ${error.message}` }));
+      child.on("close", (code) => {
+        const lines = String(errors).trim().split(/\r?\n/).filter(Boolean);
+        resolve({ code, error: lines.pop() || `yt-dlp exit ${code}` });
+      });
     });
-    child.on("error", (error) => {
-      job.state = "error";
-      job.error = `yt-dlp: ${error.message}`;
-      resolve(job);
-    });
-    child.on("close", (code) => {
-      if (job.state === "error") return resolve(job);
-      const file = findOutput(dir);
-      if (code === 0 && file) {
+  job.promise = (async () => {
+    let error = "";
+    for (const format of FORMATS) {
+      job.pct = 0;
+      const result = await attempt(format);
+      const file = result.code === 0 ? findOutput(dir) : "";
+      if (file) {
         job.file = file;
         job.size = fs.statSync(file).size;
         job.pct = 100;
         job.state = "ready";
-      } else {
-        job.state = "error";
-        const lines = String(errors).trim().split(/\r?\n/).filter(Boolean);
-        job.error = "yt-dlp: " + (lines.pop() || `exit ${code}`);
+        return job;
       }
-      resolve(job);
-    });
-  });
+      error = result.error;
+      for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+    }
+    job.state = "error";
+    job.error = error || "yt-dlp could not download this video";
+    return job;
+  })();
   job.promise.finally(() => {
     if (job.state === "error") fs.rmSync(dir, { recursive: true, force: true });
   });

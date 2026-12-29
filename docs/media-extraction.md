@@ -41,12 +41,21 @@ export UDE_FFMPEG=/usr/bin/ffmpeg
 
 ## What the web page uses (aipetros.xyz/petros-download)
 
-The page runs in a browser, so it cannot run yt-dlp. For YouTube links it asks a public
-resolver for the direct media URL (cobalt's API first, then a Piped instance) and downloads
-the result with ranged requests. [imputnet/cobalt](https://github.com/imputnet/cobalt) is
-AGPL-3.0: the page only calls its public HTTP API, it neither links nor redistributes cobalt.
-Resolvers are third-party services and can be rate-limited or offline; the page says so when
-both fail.
+The page runs in a browser, so it cannot run yt-dlp itself. For YouTube links it asks a small
+resolver that runs on the same server (`deploy/petros-download-resolver.js`, Node, behind nginx
+at `/petros-download/api/`). The resolver runs `yt-dlp -J` to pick a format and then lets
+**yt-dlp itself** download — and, for split video/audio, merge — the streams: the signed
+googlevideo URLs in yt-dlp's JSON are tied to the server's IP and expire, and fetching them by
+hand answers `403`. Split streams become a job: `/resolve` returns `/merged?id=…` plus a
+`/status?id=…` endpoint the page polls, showing the server's percentage, and `/merged` serves
+the finished Matroska file with Range support so the page's four ranged connections still work.
+Progressive formats are proxied straight through `/media` with Range.
+
+Because the download is finished on the server before the first byte reaches the browser, a
+video takes roughly twice its own download time end to end (server fetch, then browser fetch).
+The [imputnet/cobalt](https://github.com/imputnet/cobalt) API and a Piped instance remain as
+fallbacks for when our own API is unreachable; cobalt is AGPL-3.0 and is only called over HTTP,
+never linked or redistributed here.
 
 ## Evaluated and deliberately not used in the core
 
