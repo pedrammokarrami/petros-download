@@ -18,7 +18,7 @@ pub use ude_net::{ByteStream, Fetched, ProbeInfo};
 
 mod media;
 mod streaming;
-pub use media::{MediaAdapter, YTDLP_ENV};
+pub use media::{FFMPEG_ENV, MediaAdapter, YTDLP_ARGS_ENV, YTDLP_ENV};
 pub use streaming::{DashAdapter, HlsAdapter};
 
 #[derive(Debug, Error)]

@@ -25,6 +25,11 @@ use crate::{ProbeInfo, ProtocolAdapter, ProtocolError};
 
 /// Environment variable that overrides the yt-dlp executable.
 pub const YTDLP_ENV: &str = "UDE_YTDLP";
+/// Extra arguments appended to every yt-dlp call, for example
+/// `--js-runtimes deno` (needed by YouTube's 2026 challenges, yt-dlp-ejs) or
+/// `--extractor-args youtube:player_client=web` when a PO-token provider is
+/// installed for yt-dlp.
+pub const YTDLP_ARGS_ENV: &str = "UDE_YTDLP_ARGS";
 /// Environment variable that overrides the ffmpeg executable.
 pub const FFMPEG_ENV: &str = "UDE_FFMPEG";
 
@@ -61,11 +66,15 @@ impl MediaAdapter {
     async fn extract(&self, url: &Url) -> Result<ResolvedMedia, ProtocolError> {
         let binary = self.binary.clone();
         let target = url.to_string();
+        let extra_args = std::env::var(YTDLP_ARGS_ENV).unwrap_or_default();
         let output = tokio::task::spawn_blocking(move || {
-            Command::new(binary)
-                .args(["-J", "--no-playlist", "--no-warnings"])
-                .arg(&target)
-                .output()
+            let mut command = Command::new(binary);
+            command.args(["-J", "--no-playlist", "--no-warnings"]);
+            for arg in extra_args.split_whitespace() {
+                command.arg(arg);
+            }
+            command.arg(&target);
+            command.output()
         })
         .await
         .map_err(|e| ProtocolError::UnsupportedResource(format!("yt-dlp task failed: {e}")))?;
