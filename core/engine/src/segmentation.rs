@@ -322,8 +322,10 @@ mod tests {
         pool.add_written(0, 500_000);
         // Segment 1 is now the largest in-flight one and gets cut in half.
         assert_eq!(pool.claim(), Claim::Segment(2));
+        // Segment 1 (the largest in-flight one) was cut in half; segment 0 was
+        // only partially written and keeps its end.
         assert_eq!(pool.end_of(1), Some(5_999_999));
-        assert_eq!(pool.remaining(0), Some((500_000, 1_999_999)));
+        assert_eq!(pool.remaining(0), Some((500_000, 3_999_999)));
         assert_eq!(pool.remaining(1), Some((4_000_000, 5_999_999)));
         // Writing past the shrunk end cannot inflate the total.
         pool.add_written(1, 10_000_000);

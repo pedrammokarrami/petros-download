@@ -1128,51 +1128,62 @@ async fn scheduler_loop(inner: Arc<Inner>, semaphore: Arc<Semaphore>) {
         if inner.shutdown.is_cancelled() {
             return;
         }
-        let next = {
-            let tasks = lock(&inner.tasks);
-            let mut queue: Vec<(i64, i64, String)> = tasks
-                .values()
-                .filter(|s| s.status() == TaskStatus::Queued)
-                .map(|s| (s.priority().as_i64(), s.created_at, s.id.clone()))
-                .collect();
-            queue.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-            queue.first().map(|(_, _, id)| id.clone())
+        // Reserve a concurrency slot first, then choose the best queued task,
+        // so a high-priority task queued while every slot is busy wins the next
+        // free slot instead of a lower-priority one that was picked earlier.
+        let permit = tokio::select! {
+            _ = inner.shutdown.cancelled() => return,
+            permit = semaphore.clone().acquire_owned() => permit,
         };
-        match next {
-            Some(id) => {
-                let permit = tokio::select! {
-                    _ = inner.shutdown.cancelled() => return,
-                    permit = semaphore.clone().acquire_owned() => permit,
-                };
-                let permit = match permit {
-                    Ok(p) => p,
-                    Err(_) => return,
-                };
-                let Some(slot) = inner.slot(&id) else {
-                    drop(permit);
-                    continue;
-                };
-                let token = CancellationToken::new();
-                if !slot.try_start(token.clone()) {
-                    drop(permit);
-                    continue;
-                }
-                if let Ok(Some(rec)) = inner.store.load_task(&id) {
-                    inner.emit(Event::Updated(inner.snapshot_of(&rec)));
-                }
-                let run_inner = inner.clone();
-                let finish_inner = inner.clone();
-                tokio::spawn(async move {
-                    let _permit = permit;
-                    let outcome = runner::run_task(run_inner, &id, token).await;
-                    finish_inner.finish_run(&id, outcome);
-                });
+        let mut permit = match permit {
+            Ok(p) => Some(p),
+            Err(_) => return,
+        };
+        loop {
+            if inner.shutdown.is_cancelled() {
+                return;
             }
-            None => {
-                tokio::select! {
-                    _ = inner.shutdown.cancelled() => return,
-                    _ = inner.schedule_notify.notified() => {}
-                    _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+            let next = {
+                let tasks = lock(&inner.tasks);
+                let mut queue: Vec<(i64, i64, String)> = tasks
+                    .values()
+                    .filter(|s| s.status() == TaskStatus::Queued)
+                    .map(|s| (s.priority().as_i64(), s.created_at, s.id.clone()))
+                    .collect();
+                queue.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+                queue.first().map(|(_, _, id)| id.clone())
+            };
+            match next {
+                Some(id) => {
+                    let Some(slot) = inner.slot(&id) else {
+                        continue;
+                    };
+                    let token = CancellationToken::new();
+                    if !slot.try_start(token.clone()) {
+                        // Paused between the scan and the transition; pick again.
+                        continue;
+                    }
+                    if let Ok(Some(rec)) = inner.store.load_task(&id) {
+                        inner.emit(Event::Updated(inner.snapshot_of(&rec)));
+                    }
+                    let Some(owned) = permit.take() else {
+                        return;
+                    };
+                    let run_inner = inner.clone();
+                    let finish_inner = inner.clone();
+                    tokio::spawn(async move {
+                        let _permit = owned;
+                        let outcome = runner::run_task(run_inner, &id, token).await;
+                        finish_inner.finish_run(&id, outcome);
+                    });
+                    break;
+                }
+                None => {
+                    tokio::select! {
+                        _ = inner.shutdown.cancelled() => return,
+                        _ = inner.schedule_notify.notified() => {}
+                        _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+                    }
                 }
             }
         }
