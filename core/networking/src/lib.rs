@@ -118,6 +118,17 @@ impl Default for NetConfig {
     }
 }
 
+impl NetConfig {
+    /// Configuration whose URL policy allows loopback and private networks,
+    /// for local-first applications and tests.
+    pub fn local_first() -> Self {
+        Self {
+            url_policy: UrlPolicy::local_first(),
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProbeInfo {
     pub final_url: String,

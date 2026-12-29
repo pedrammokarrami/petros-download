@@ -5,7 +5,8 @@ on:
   pull_request:
 
 env:
-  CARGO_TERM_COLOR: always
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: "1"
 
 jobs:
   test:
@@ -24,20 +25,16 @@ jobs:
       - name: Cache cargo registry and build
         uses: Swatinem/rust-cache@v2
 
-      - name: Build workspace
-        run: cargo build --workspace --verbose
-
-      - name: Run all tests
-        run: cargo test --workspace --verbose
+      - name: Build and test workspace
+        run: cargo test --workspace --no-fail-fast --message-format=short
 
       - name: Build the CLI in release mode
-        run: cargo build -p ude-cli --release --verbose
+        run: cargo build -p ude-cli --release --message-format=short
 
       - name: Report CLI binary size
         shell: bash
         run: |
           ls -l target/release/ude target/release/ude.exe 2>/dev/null || true
-          du -h target/release/ude 2>/dev/null || true
 
   minimal-core:
     name: minimal core build (engine + CLI, no GUI)
@@ -52,11 +49,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build engine and CLI only (no UI, torrent, media or FFmpeg)
-        run: cargo build -p ude-engine -p ude-cli --release
+        run: cargo build -p ude-engine -p ude-cli --release --message-format=short
 
       - name: Report sizes
         run: |
-          echo "binary: $(stat -c%s target/release/ude) bytes"
-          echo "engine rlib: $(stat -c%s target/release/libude_engine*.rlib | head -n1) bytes"
-          echo "dependency tree (engine):"
+          echo "cli binary bytes: $(stat -c%s target/release/ude)"
+          echo "engine rlib bytes: $(stat -c%s target/release/libude_engine*.rlib | head -n1)"
           cargo tree -p ude-engine --depth 2 || true
