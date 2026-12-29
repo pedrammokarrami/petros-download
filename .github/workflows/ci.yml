@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build workspace
+        run: cargo build --workspace --verbose
+
+      - name: Run all tests
+        run: cargo test --workspace --verbose
+
+      - name: Build the CLI in release mode
+        run: cargo build -p ude-cli --release --verbose
+
+      - name: Report CLI binary size
+        shell: bash
+        run: |
+          ls -l target/release/ude target/release/ude.exe 2>/dev/null || true
+          du -h target/release/ude 2>/dev/null || true
+
+  minimal-core:
+    name: minimal core build (engine + CLI, no GUI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build engine and CLI only (no UI, torrent, media or FFmpeg)
+        run: cargo build -p ude-engine -p ude-cli --release
+
+      - name: Report sizes
+        run: |
+          echo "binary: $(stat -c%s target/release/ude) bytes"
+          echo "engine rlib: $(stat -c%s target/release/libude_engine*.rlib | head -n1) bytes"
+          echo "dependency tree (engine):"
+          cargo tree -p ude-engine --depth 2 || true

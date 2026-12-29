@@ -1,0 +1,15 @@
+[package]
+name = "ude-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HTTP networking primitives (probing, range requests, retry) for the Universal Download Engine"
+
+[dependencies]
+reqwest.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+bytes.workspace = true
+serde.workspace = true
+url.workspace = true
+ude-security = { path = "../security" }

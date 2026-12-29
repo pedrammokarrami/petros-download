@@ -1,0 +1,19 @@
+[package]
+name = "ude-integration-tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Integration test harness (local HTTP test server + helpers) for the Universal Download Engine"
+
+[lib]
+name = "ude_testkit"
+path = "src/lib.rs"
+
+[dependencies]
+tokio.workspace = true
+ude-sdk = { path = "../../sdk/rust" }
+ude-engine = { path = "../../core/engine" }
+ude-integrity = { path = "../../core/integrity" }
+ude-security = { path = "../../core/security" }
+ude-storage = { path = "../../core/storage" }

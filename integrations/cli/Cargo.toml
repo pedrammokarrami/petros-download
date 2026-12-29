@@ -1,0 +1,15 @@
+[package]
+name = "ude-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Command line interface for the Universal Download Engine"
+
+[[bin]]
+name = "ude"
+path = "src/main.rs"
+
+[dependencies]
+tokio.workspace = true
+ude-sdk = { path = "../../sdk/rust" }
+ude-integrity = { path = "../../core/integrity" }

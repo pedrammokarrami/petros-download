@@ -1,0 +1,23 @@
+[package]
+name = "ude-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Embeddable Universal Download Engine: HTTP/HTTPS segmented downloads with resume and integrity checks"
+
+[dependencies]
+tokio.workspace = true
+tokio-util.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+ude-net = { path = "../networking" }
+ude-protocols = { path = "../protocols" }
+ude-security = { path = "../security" }
+ude-storage = { path = "../storage" }
+ude-integrity = { path = "../integrity" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }

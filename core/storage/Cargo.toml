@@ -1,0 +1,11 @@
+[package]
+name = "ude-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Persistent task/segment storage (SQLite) and positioned file writing for the Universal Download Engine"
+
+[dependencies]
+rusqlite.workspace = true
+serde.workspace = true
+thiserror.workspace = true

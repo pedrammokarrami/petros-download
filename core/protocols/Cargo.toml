@@ -1,0 +1,12 @@
+[package]
+name = "ude-protocols"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Modular download protocol adapters for the Universal Download Engine"
+
+[dependencies]
+async-trait.workspace = true
+thiserror.workspace = true
+url.workspace = true
+ude-net = { path = "../networking" }

@@ -1,0 +1,14 @@
+[package]
+name = "ude-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rust SDK for embedding the Universal Download Engine in any application"
+
+[dependencies]
+tokio.workspace = true
+ude-engine = { path = "../../core/engine" }
+ude-integrity = { path = "../../core/integrity" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

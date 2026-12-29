@@ -1,0 +1,10 @@
+[package]
+name = "ude-security"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Untrusted URL and filename handling for the Universal Download Engine"
+
+[dependencies]
+thiserror.workspace = true
+url.workspace = true
