@@ -31,16 +31,21 @@ async fn wait_for_bytes(engine: &DownloadEngine, id: &str, threshold: u64) -> bo
 /// which is when the runner has finished its last chunk and persisted state.
 async fn settle(engine: &DownloadEngine, id: &str, expected: TaskStatus) -> TaskSnapshot {
     let mut last: Option<TaskSnapshot> = None;
+    let mut stable = 0;
     for _ in 0..400 {
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        tokio::time::sleep(Duration::from_millis(25)).await;
         let Some(snapshot) = engine.get_task(id).await else {
             break;
         };
         if snapshot.status == expected {
-            if let Some(previous) = &last {
-                if previous.downloaded == snapshot.downloaded {
-                    return snapshot;
+            match &last {
+                Some(previous) if previous.downloaded == snapshot.downloaded => {
+                    stable += 1;
+                    if stable >= 3 {
+                        return snapshot;
+                    }
                 }
+                _ => stable = 0,
             }
         }
         last = Some(snapshot);

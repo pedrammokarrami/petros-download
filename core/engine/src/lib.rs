@@ -30,7 +30,6 @@ use thiserror::Error;
 use tokio::sync::{broadcast, Notify, Semaphore};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use url::Url;
 
 use ude_integrity::{Checksum, IntegrityError, VerifyReport};
 use ude_net::{NetConfig, NetError};

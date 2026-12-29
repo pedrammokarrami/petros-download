@@ -151,7 +151,7 @@ fn respond(
 ) -> std::io::Result<()> {
     let (path, query) = match target.split_once('?') {
         Some((p, q)) => (p, q),
-        None => (target.as_str(), ""),
+        None => (target, ""),
     };
     let params: HashMap<&str, &str> = query
         .split('&')
