@@ -132,7 +132,7 @@ function render() {
     const elapsed = (performance.now() - job.since) / 1000;
     const speed = job.status === "running" && elapsed > 0.2 ? (job.received - job.markReceived) / elapsed : 0;
     const eta = speed > 0 && job.total > job.received ? (job.total - job.received) / speed : Infinity;
-    const statusText = { probing: "بررسی لینک…", running: "در حال دانلود", paused: "متوقف", done: "تمام شد", failed: "خطا", canceled: "لغو شد" }[job.status] || job.status;
+    const statusText = { probing: "بررسی لینک… (ادغام روی سرور ممکن است چند دقیقه طول بکشد)", running: "در حال دانلود", paused: "متوقف", done: "تمام شد", failed: "خطا", canceled: "لغو شد" }[job.status] || job.status;
     card.innerHTML = `
       <div class="row"><span class="name"></span><button class="ghost save" hidden>ذخیره</button></div>
       <div class="bar ${job.status === "done" ? "done" : job.status === "failed" ? "failed" : ""}"><span></span></div>

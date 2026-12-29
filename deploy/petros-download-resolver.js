@@ -200,9 +200,15 @@ http
         const progressive = formats
           .filter((f) => f.url && f.vcodec !== "none" && f.acodec !== "none")
           .sort((a, b) => (b.height || 0) - (a.height || 0));
-        const videoOnly = formats
-          .filter((f) => f.url && f.vcodec !== "none" && f.acodec === "none")
-          .sort((a, b) => (b.height || 0) - (a.height || 0));
+        // Merging means downloading both streams on the server first, so for the
+        // split-stream case pick the smallest video-only stream up to 720p:
+        // that is the fastest to fetch and merge (a 1080p hour-long video is
+        // over a gigabyte and takes minutes before the first byte is served).
+        const videoCandidates = formats.filter((f) => f.url && f.vcodec !== "none" && f.acodec === "none");
+        const capped = videoCandidates.filter((f) => (f.height || 0) > 0 && (f.height || 0) <= 720);
+        const videoOnly = (capped.length ? capped : videoCandidates).sort(
+          (a, b) => (a.filesize || a.filesize_approx || 0) - (b.filesize || b.filesize_approx || 0),
+        );
         const audioOnly = formats
           .filter((f) => f.url && f.vcodec === "none" && f.acodec !== "none")
           .sort((a, b) => (b.filesize || b.filesize_approx || 0) - (a.filesize || a.filesize_approx || 0));
