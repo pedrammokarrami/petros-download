@@ -1,4 +1,39 @@
-# Delivery report — Phase 0 and Phase 1 vertical slice
+# Delivery report
+
+## Second increment: streams, local service, MCP
+
+Added after the first slice:
+
+- **HLS and MPEG-DASH adapters** (`core/protocols/src/streaming.rs`): a `.m3u8` or `.mpd`
+  URL is fetched as a manifest, the highest-bandwidth variant/representation is chosen
+  (DASH: highest-bandwidth video representation with `SegmentTemplate` or `SegmentList`),
+  and the segments are streamed into one file through the engine's normal single-stream
+  path — so atomic rename, checksum verification, pause and restart recovery all apply.
+  Live playlists, AES-128 encrypted HLS, byte-range HLS and unsupported DASH forms fail with
+  a precise reason instead of producing a corrupt file.
+- **Optional local service** (`integrations/local-service`, binary `ude-service`):
+  loopback-only HTTP API (`/health`, `/downloads`, `/downloads/{id}`,
+  `/downloads/{id}/{pause|resume|cancel|retry}`, `DELETE /downloads/{id}?delete_file=1`)
+  plus a WebSocket `/events` stream of engine events. Every call needs
+  `Authorization: Bearer <token>`; the service refuses non-loopback bind addresses and
+  short tokens, and a caller-named `directory` must resolve inside the engine's download
+  directory.
+- **MCP server** (`integrations/mcp`, binary `ude-mcp`): stdio JSON-RPC 2.0 with
+  `initialize`, `tools/list` and `tools/call`. Tools: `start_download`, `list_downloads`,
+  `get_download`, `pause_download`, `resume_download`, `cancel_download`, `retry_download`,
+  `verify_download`, `set_priority`, `search_history` — all guarded by the same directory
+  rule and the engine's secure URL policy (`UDE_ALLOW_PRIVATE=1` opts into LAN URLs).
+
+Tests added: 2 (local service over real HTTP + RFC 6455 handshake, MCP tool contract),
+4 stream tests (HLS playlist, master-playlist variant choice, manifest-derived filenames
+for HLS and DASH, live-playlist rejection), plus adapter unit tests in `ude-protocols`
+(parser, variant selection, template expansion, DASH manifest parsing).
+
+Still pending from the roadmap: desktop app, remaining desktop views, JS/Swift/Kotlin
+bindings, BitTorrent/magnet, yt-dlp media extraction, browser extension, mobile apps,
+benchmarks.
+
+## First increment: Phase 0 and Phase 1
 
 Branch: `feat/core-engine-http-slice` (repository `pedrammokarrami/universal-download`,
 public CI mirror `pedrammokarrami/universal-download-ci`).
