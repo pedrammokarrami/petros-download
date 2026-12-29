@@ -26,7 +26,23 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build and test workspace
-        run: cargo test --workspace --no-fail-fast --message-format=short
+        shell: bash
+        run: |
+          set +e
+          cargo test --workspace --no-fail-fast --message-format=short > cargo-test.log 2>&1
+          status=$?
+          echo "cargo test exit status: $status"
+          echo "=== compile errors ==="
+          grep -E "^error" cargo-test.log | head -n 40
+          echo "=== failing tests ==="
+          grep -E "^test .* FAILED$|^failures:$" cargo-test.log | head -n 60
+          echo "=== panic details ==="
+          grep -n -A 10 "panicked at" cargo-test.log | head -n 200
+          echo "=== assertion details ==="
+          grep -n -A 6 "^assertion" cargo-test.log | head -n 200
+          echo "=== test summaries ==="
+          grep -E "^test result" cargo-test.log
+          exit $status
 
       - name: Build the CLI in release mode
         run: cargo build -p ude-cli --release --message-format=short
