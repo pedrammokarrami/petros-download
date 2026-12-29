@@ -95,6 +95,7 @@ pub(crate) async fn run_task(
     // A server-provided filename replaces the placeholder used when the URL
     // itself carried no name, and replaces manifest names for stream adapters.
     if rec.filename == "download"
+        || !rec.filename.contains('.')
         || rec.filename.ends_with(".m3u8")
         || rec.filename.ends_with(".mpd")
     {

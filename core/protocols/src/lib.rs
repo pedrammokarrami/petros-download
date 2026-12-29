@@ -16,7 +16,9 @@ use ude_net::{HttpClient, NetConfig, NetError};
 
 pub use ude_net::{ByteStream, Fetched, ProbeInfo};
 
+mod media;
 mod streaming;
+pub use media::{MediaAdapter, YTDLP_ENV};
 pub use streaming::{DashAdapter, HlsAdapter};
 
 #[derive(Debug, Error)]
@@ -112,11 +114,17 @@ impl ProtocolRegistry {
     /// are registered before the generic HTTP adapter.
     pub fn default_adapters(cfg: NetConfig) -> Result<Self, NetError> {
         let client = Arc::new(HttpClient::new(cfg)?);
-        Ok(Self::new(vec![
+        let mut adapters: Vec<Arc<dyn ProtocolAdapter>> = vec![
             Arc::new(HlsAdapter::new(client.clone())),
             Arc::new(DashAdapter::new(client.clone())),
-            Arc::new(HttpAdapter::new(client)),
-        ]))
+        ];
+        // Registered only when a yt-dlp binary actually runs, so builds
+        // without it keep the plain HTTP path for every page URL.
+        if let Some(media) = MediaAdapter::detect(client.clone()) {
+            adapters.push(Arc::new(media));
+        }
+        adapters.push(Arc::new(HttpAdapter::new(client)));
+        Ok(Self::new(adapters))
     }
 
     pub fn adapter_names(&self) -> Vec<&'static str> {
