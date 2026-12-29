@@ -99,7 +99,9 @@ jobs:
           node --check sdk/typescript/index.js
 
       - name: Run the JavaScript tests
-        run: node --test browser/test sdk/typescript/test
+        run: |
+          node --test browser/test/api.test.mjs
+          node --test sdk/typescript/test/sdk.test.mjs
 
   benchmark:
     name: benchmark harness (linux)
