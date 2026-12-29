@@ -104,8 +104,12 @@ jobs:
           node --test sdk/typescript/test/sdk.test.mjs
 
   benchmark:
-    name: benchmark harness (linux)
-    runs-on: ubuntu-latest
+    name: benchmark harness (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -115,13 +119,15 @@ jobs:
       - name: Cache cargo registry and build
         uses: Swatinem/rust-cache@v2
 
+      - name: Install aria2 for the comparison baseline (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y aria2
+
       - name: Run the benchmark harness in release mode
-        run: cargo run -p ude-bench --release | tee benchmark-summary.txt
+        run: cargo run -p ude-bench --release
 
       - name: Upload the raw benchmark rows
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark-linux
-          path: |
-            benchmarks/results/*.csv
-            benchmark-summary.txt
+          name: benchmark-${{ matrix.os }}
+          path: benchmarks/results/*.csv
