@@ -59,6 +59,9 @@ test("download returns a task that drives the service", async () => {
   assert.equal(progress.speedBps, 256);
   assert.equal(progress.etaSeconds, 2);
 
+  await task.pause();
+  assert.equal(service.calls.at(-1).path, "/downloads/task-1/pause");
+
   status = "completed";
   const finished = await task.wait({ timeoutMs: 2000, pollMs: 5 });
   assert.equal(finished.status, "completed");
