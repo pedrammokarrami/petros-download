@@ -133,6 +133,12 @@ impl DownloadEngine {
         self.engine.subscribe()
     }
 
+    /// Wait until the task is no longer active (completed, failed, canceled or
+    /// paused).
+    pub async fn wait(&self, id: &str) -> Result<TaskSnapshot, EngineError> {
+        self.engine.wait(id).await
+    }
+
     pub async fn shutdown(&self) -> Result<(), EngineError> {
         self.engine.shutdown().await
     }
@@ -143,6 +149,12 @@ impl DownloadEngine {
 pub struct DownloadTask {
     engine: Arc<Engine>,
     pub id: String,
+}
+
+impl std::fmt::Debug for DownloadTask {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DownloadTask").field("id", &self.id).finish()
+    }
 }
 
 impl DownloadTask {
