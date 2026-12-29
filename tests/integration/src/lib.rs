@@ -158,13 +158,14 @@ fn respond(
         .filter(|kv| !kv.is_empty())
         .filter_map(|kv| kv.split_once('='))
         .collect();
-    let param = |name: &str| -> Option<&str> { params.get(name).copied() };
     let number = |name: &str, default: usize| -> usize {
-        param(name).and_then(|v| v.parse().ok()).unwrap_or(default)
+        query_get(&params, name)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
     };
 
     if path == "/redirect" {
-        let to = param("to").unwrap_or("/file/1024");
+        let to = query_get(&params, "to").unwrap_or("/file/1024");
         let head = format!(
             "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         );
@@ -180,7 +181,7 @@ fn respond(
     };
     let total: u64 = size_text.parse().unwrap_or(0);
 
-    if let Some(code_text) = param("status") {
+    if let Some(code_text) = query_get(&params, "status") {
         let code: u16 = code_text.parse().unwrap_or(500);
         let reason = match code {
             400 => "Bad Request",
@@ -204,7 +205,7 @@ fn respond(
         return Ok(());
     }
 
-    if param("auth") == Some("1") {
+    if query_get(&params, "auth") == Some("1") {
         let presented = headers.get("authorization").map(|v| v.as_str());
         if presented != Some(BASIC_AUTH_HEADER) {
             stream.write_all(
@@ -214,11 +215,11 @@ fn respond(
         }
     }
 
-    let ranges_enabled = param("ranges") != Some("0");
-    let no_length = param("no_length") == Some("1");
+    let ranges_enabled = query_get(&params, "ranges") != Some("0");
+    let no_length = query_get(&params, "no_length") == Some("1");
     let chunk = number("chunk", 65_536).max(1);
     let delay_ms = number("delay_ms", 0);
-    let drop_requested = param("drop") == Some("1");
+    let drop_requested = query_get(&params, "drop") == Some("1");
     let range_header = headers.get("range").map(|v| v.as_str());
     let is_probe = range_header.map(|r| r.trim() == "bytes=0-0").unwrap_or(false);
     let requested_range = range_header.and_then(|r| parse_range(r, total));
@@ -262,7 +263,7 @@ fn respond(
     }
     head.push_str(&format!("ETag: \"ude-{total}\"\r\n"));
     head.push_str("Content-Type: application/octet-stream\r\n");
-    if let Some(name) = param("filename") {
+    if let Some(name) = query_get(&params, "filename") {
         head.push_str(&format!(
             "Content-Disposition: attachment; filename=\"{name}\"\r\n"
         ));
@@ -310,6 +311,10 @@ fn respond(
         }
     }
     Ok(())
+}
+
+fn query_get<'a>(params: &HashMap<&'a str, &'a str>, name: &str) -> Option<&'a str> {
+    params.get(name).copied()
 }
 
 fn parse_range(value: &str, total: u64) -> Option<(u64, u64)> {
