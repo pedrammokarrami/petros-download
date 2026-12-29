@@ -1,5 +1,29 @@
 # Delivery report
 
+## Third increment: benchmarks, browser extension, JavaScript SDK
+
+- **Benchmark harness** (`benchmarks/`, binary `ude-bench`): downloads 2 MiB and 8 MiB files
+  from the loopback test server with 1 and 4 connections, verifies each result, measures
+  engine cold start, compares against `curl` when it is installed, prints raw CSV rows and
+  writes `benchmarks/results/bench-<os>.csv`. CI runs it in release mode and uploads the CSV
+  and summary as artifacts (`benchmark` job). No performance claim is made here; read the
+  artifact with its methodology note (server in the same process).
+- **Browser extension** (`browser/`): shared manifest-V3 sources for Chromium, Firefox and
+  Safari with a `build.mjs` assembler that validates each manifest (MV3, loopback-only
+  `host_permissions`, minimal permissions) and emits `browser/dist/<browser>`. Context-menu
+  hand-off, popup with service URL + bearer token, current-tab download, task list with
+  pause / resume / cancel, and a hint line that classifies stream playlists, direct files
+  and pages. Cookie forwarding is not implemented yet.
+- **JavaScript SDK** (`sdk/typescript/`, `@universal-download/sdk`): zero-dependency ESM
+  client over the local service with the same operation set as the Rust SDK
+  (`download`, `getTask`, `listTasks`, `getProgress`, `pause`, `resume`, `cancel`, `retry`,
+  `delete`, `setPriority`, `verifyIntegrity`, `subscribe` over the WebSocket event stream)
+  plus `index.d.ts` types. The local service gained `/downloads/{id}/verify`,
+  `/downloads/{id}/priority` and token-in-query authentication for the WebSocket handshake
+  (browsers cannot set headers on it).
+- Tests: Node tests for the extension API layer and the JS SDK (6 + 5) run in the `scripts`
+  CI job together with manifest validation and `node --check`.
+
 ## Second increment: streams, local service, MCP
 
 Added after the first slice:

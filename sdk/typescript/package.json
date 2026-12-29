@@ -1,0 +1,10 @@
+{
+  "name": "@universal-download/sdk",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "JavaScript client for the Universal Download Engine local service",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": { ".": { "types": "./index.d.ts", "import": "./index.js" } },
+  "license": "MIT"
+}

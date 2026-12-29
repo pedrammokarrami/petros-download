@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Universal Download Engine",
+  "version": "0.1.0",
+  "description": "Hand links and media pages to a local Universal Download Engine service.",
+  "permissions": ["contextMenus", "storage", "activeTab"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": { "scripts": ["background.js"], "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "Universal Download Engine" },
+  "browser_specific_settings": {
+    "gecko": { "id": "universal-download@example.org", "strict_min_version": "121.0" }
+  }
+}

@@ -12,6 +12,7 @@ members = [
     "integrations/local-service",
     "integrations/mcp",
     "tests/integration",
+    "benchmarks",
 ]
 
 [workspace.package]

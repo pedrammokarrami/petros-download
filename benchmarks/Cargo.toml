@@ -1,0 +1,12 @@
+[package]
+name = "ude-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Repeatable benchmark harness for the Universal Download Engine"
+
+[dependencies]
+tokio.workspace = true
+ude-sdk = { path = "../sdk/rust" }
+ude-integration-tests = { path = "../tests/integration" }

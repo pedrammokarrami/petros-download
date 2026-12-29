@@ -93,7 +93,7 @@ async fn local_service_requires_a_token_and_drives_the_engine() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut ws = tokio::net::TcpStream::connect(handle.addr).await.unwrap();
     let handshake = format!(
-        "GET /events HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer {TOKEN}\r\n\r\n"
+        "GET /events?token={TOKEN} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
     );
     ws.write_all(handshake.as_bytes()).await.unwrap();
     let mut buffer = [0u8; 512];

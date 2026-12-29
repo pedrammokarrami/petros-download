@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Universal Download Engine</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <h1>Universal Download Engine</h1>
+    <p class="small">This page: <code id="pageUrl"></code></p>
+    <p class="small" id="pageHint"></p>
+    <button id="download" type="button">Download this page</button>
+    <button id="save" type="button">Save</button>
+    <fieldset>
+      <legend>Local service</legend>
+      <label>Service URL <input id="serviceUrl" type="text" autocomplete="off" /></label>
+      <label>Bearer token <input id="token" type="password" autocomplete="off" /></label>
+    </fieldset>
+    <p id="status" class="small" role="status"></p>
+    <ul id="tasks"></ul>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

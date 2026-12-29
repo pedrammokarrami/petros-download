@@ -1,0 +1,90 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+}
+
+body {
+  width: 340px;
+  margin: 0;
+  padding: 14px;
+  background: canvas;
+  color: canvastext;
+}
+
+h1 {
+  font-size: 14px;
+  font-weight: 650;
+  margin: 0 0 8px;
+  letter-spacing: 0.01em;
+}
+
+.small {
+  font-size: 11px;
+  opacity: 0.75;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+code {
+  font-size: 11px;
+}
+
+button {
+  font: inherit;
+  font-size: 12px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, canvastext 18%, transparent);
+  background: color-mix(in srgb, canvastext 6%, canvas);
+  padding: 6px 10px;
+  margin: 4px 4px 4px 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+fieldset {
+  border: 1px solid color-mix(in srgb, canvastext 14%, transparent);
+  border-radius: 10px;
+  padding: 8px 10px 10px;
+  margin: 10px 0 0;
+}
+
+legend {
+  font-size: 11px;
+  opacity: 0.7;
+  padding: 0 4px;
+}
+
+label {
+  display: block;
+  font-size: 11px;
+  margin-top: 6px;
+}
+
+input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 3px;
+  padding: 5px 7px;
+  font: inherit;
+  font-size: 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, canvastext 20%, transparent);
+  background: color-mix(in srgb, canvastext 4%, canvas);
+  color: inherit;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  font-size: 11px;
+}
+
+li {
+  padding: 5px 0;
+  border-top: 1px solid color-mix(in srgb, canvastext 10%, transparent);
+}

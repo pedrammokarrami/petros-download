@@ -76,3 +76,50 @@ jobs:
           echo "cli binary bytes: $(stat -c%s target/release/ude)"
           echo "engine rlib bytes: $(stat -c%s target/release/libude_engine*.rlib | head -n1)"
           cargo tree -p ude-engine --depth 2 || true
+
+  scripts:
+    name: browser extension and JavaScript SDK checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Assemble and validate the browser extension packages
+        run: node browser/build.mjs
+
+      - name: Syntax check every extension and SDK module
+        run: |
+          node --check browser/shared/api.js
+          node --check browser/shared/background.js
+          node --check browser/shared/popup.js
+          node --check sdk/typescript/index.js
+
+      - name: Run the JavaScript tests
+        run: node --test browser/test sdk/typescript/test
+
+  benchmark:
+    name: benchmark harness (linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run the benchmark harness in release mode
+        run: cargo run -p ude-bench --release | tee benchmark-summary.txt
+
+      - name: Upload the raw benchmark rows
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-linux
+          path: |
+            benchmarks/results/*.csv
+            benchmark-summary.txt

@@ -1,0 +1,6 @@
+{
+  "name": "universal-download-browser",
+  "private": true,
+  "type": "module",
+  "description": "Browser extension sources that hand links to the local Universal Download Engine service."
+}

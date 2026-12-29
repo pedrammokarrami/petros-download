@@ -169,12 +169,20 @@ fn serve_connection(mut stream: TcpStream, shared: Arc<Shared>) -> std::io::Resu
         return Ok(());
     };
     let expected = format!("Bearer {}", shared.token);
-    let authorized = request
+    let header_ok = request
         .headers
         .get("authorization")
         .map(|value| value == &expected)
         .unwrap_or(false);
-    if !authorized {
+    // Browsers cannot set headers on a WebSocket handshake, so the event
+    // stream also accepts the token as a query parameter.
+    let query_ok = request.path == "/events"
+        && request
+            .query
+            .get("token")
+            .map(|value| value == &shared.token)
+            .unwrap_or(false);
+    if !header_ok && !query_ok {
         return write_json(
             &mut stream,
             401,
@@ -265,6 +273,31 @@ fn route(shared: &Shared, request: &Request) -> (u16, Value) {
             let Some((id, action)) = rest.rsplit_once('/') else {
                 return (404, json!({ "error": "unknown route" }));
             };
+            if action == "verify" {
+                return match shared.handle.block_on(engine.verify_integrity(id)) {
+                    Ok(report) => (200, serde_json::to_value(report).unwrap_or(Value::Null)),
+                    Err(e) => (400, json!({ "error": e.to_string() })),
+                };
+            }
+            if action == "priority" {
+                #[derive(Deserialize)]
+                struct PriorityBody {
+                    priority: String,
+                }
+                let Ok(body) = serde_json::from_slice::<PriorityBody>(&request.body) else {
+                    return (
+                        400,
+                        json!({ "error": "body must be {\"priority\": \"low|normal|high\"}" }),
+                    );
+                };
+                return match shared
+                    .handle
+                    .block_on(engine.set_priority(id, parse_priority(&body.priority)))
+                {
+                    Ok(()) => (200, json!({ "id": id, "priority": body.priority })),
+                    Err(e) => (400, json!({ "error": e.to_string() })),
+                };
+            }
             let outcome = match action {
                 "pause" => shared.handle.block_on(engine.pause(id)),
                 "resume" => shared.handle.block_on(engine.resume(id)),
