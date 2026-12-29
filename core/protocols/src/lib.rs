@@ -104,14 +104,18 @@ impl ProtocolRegistry {
         Ok(Self::new(vec![Arc::new(HttpAdapter::new(client))]))
     }
 
-    /// Registry with every adapter compiled into the workspace: HTTP/HTTPS,
-    /// HLS playlists and MPEG-DASH manifests.
+    /// Registry with every adapter compiled into the workspace: HLS playlists,
+    /// MPEG-DASH manifests, and the HTTP/HTTPS adapter for everything else.
+    ///
+    /// Order matters: the first adapter that accepts a URL wins, so the more
+    /// specific HTTP-based adapters (which match on the manifest extension)
+    /// are registered before the generic HTTP adapter.
     pub fn default_adapters(cfg: NetConfig) -> Result<Self, NetError> {
         let client = Arc::new(HttpClient::new(cfg)?);
         Ok(Self::new(vec![
-            Arc::new(HttpAdapter::new(client.clone())),
             Arc::new(HlsAdapter::new(client.clone())),
-            Arc::new(DashAdapter::new(client)),
+            Arc::new(DashAdapter::new(client.clone())),
+            Arc::new(HttpAdapter::new(client)),
         ]))
     }
 
