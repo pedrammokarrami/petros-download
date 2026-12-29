@@ -3,13 +3,13 @@
 // GET /resolve?url=...  -> runs yt-dlp and answers { url, filename }:
 //                          a progressive stream through the /media proxy, or a
 //                          /merged job when only separate video and audio exist
-//                          and ffmpeg is installed.
+//                          (yt-dlp downloads and merges them on the server).
 // GET /media?url=...    -> streams that direct URL through this server with
 //                          Range support (googlevideo URLs are tied to the
 //                          server's IP, so the browser cannot fetch them).
-// GET /merged?id=...    -> downloads video + audio once, merges them with
-//                          ffmpeg -c copy into one Matroska file, then serves
-//                          it with Range support.
+// GET /status?id=...    -> progress of a /merged job: state, pct, size, error.
+// GET /merged?id=...    -> serves the merged file with Range support once the
+//                          job is ready (waits for it if it is still running).
 const http = require("http");
 const https = require("https");
 const fs = require("fs");
@@ -22,11 +22,15 @@ const PORT = Number(process.env.PORT || 8391);
 const YTDLP = process.env.YTDLP || "/usr/local/bin/yt-dlp";
 const FFMPEG =
   process.env.FFMPEG ||
-  ["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"].find((p) => fs.existsSync(p)) ||
+  ["/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"].find((p) => fs.existsSync(p)) ||
   "";
+// The streams handed out by `yt-dlp -J` are signed for the server's own IP and
+// expire, and fetching them by hand answers 403, so the server lets yt-dlp
+// itself download and merge the two streams.
+const MERGE_FORMAT = "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b";
+const JOB_TTL_MS = 3 * 3600 * 1000;
 
 const jobs = new Map();
-const building = new Map();
 
 function send(res, code, body) {
   res.writeHead(code, {
@@ -37,73 +41,101 @@ function send(res, code, body) {
   res.end(JSON.stringify(body));
 }
 
-function fetchToFile(target, dest, redirects = 3) {
-  return new Promise((resolve, reject) => {
-    let parsed;
-    try {
-      parsed = new URL(target);
-    } catch {
-      return reject(new Error("bad url"));
-    }
-    const client = parsed.protocol === "http:" ? http : https;
-    const req = client.get(
-      parsed,
-      { headers: { "User-Agent": "Mozilla/5.0 (petros-download)" } },
-      (response) => {
-        const code = response.statusCode || 0;
-        if (code >= 300 && code < 400 && response.headers.location && redirects > 0) {
-          response.resume();
-          return fetchToFile(new URL(response.headers.location, parsed).toString(), dest, redirects - 1).then(resolve, reject);
-        }
-        if (code !== 200 && code !== 206) {
-          response.resume();
-          return reject(new Error(`upstream ${code}`));
-        }
-        const out = fs.createWriteStream(dest);
-        response.pipe(out);
-        out.on("finish", () => out.close(() => resolve(dest)));
-        out.on("error", reject);
-      },
-    );
-    req.on("error", reject);
-    req.setTimeout(600000, () => req.destroy(new Error("upstream timeout")));
-  });
+function contentFor(file, fallback) {
+  const ext = path.extname(file).toLowerCase();
+  return { ".mp4": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska", ".m4a": "audio/mp4", ".mp3": "audio/mpeg" }[ext] || fallback;
 }
 
-function runFfmpeg(args) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(FFMPEG, args);
+function jobDir(id) {
+  return path.join(os.tmpdir(), `petros-${id}`);
+}
+
+function findOutput(dir) {
+  let names = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return "";
+  }
+  const finals = names.filter((name) => !/\.(part|ytdl|temp)$/i.test(name));
+  return finals.length ? path.join(dir, finals[0]) : "";
+}
+
+function startJob(source, title) {
+  for (const job of jobs.values()) {
+    if (job.source === source && (job.state === "running" || job.state === "ready")) return job;
+  }
+  const id = crypto.randomBytes(8).toString("hex");
+  const job = {
+    id,
+    source,
+    title,
+    state: "running",
+    pct: 0,
+    size: 0,
+    file: "",
+    error: "",
+    createdAt: Date.now(),
+    promise: null,
+  };
+  jobs.set(id, job);
+  const dir = jobDir(id);
+  fs.mkdirSync(dir, { recursive: true });
+  const args = [
+    "--no-playlist",
+    "--no-warnings",
+    "--newline",
+    "-f",
+    MERGE_FORMAT,
+    "--merge-output-format",
+    "mkv",
+    "-o",
+    path.join(dir, "video.%(ext)s"),
+  ];
+  if (FFMPEG) args.push("--ffmpeg-location", FFMPEG);
+  args.push(source);
+  job.promise = new Promise((resolve) => {
+    const child = spawn(YTDLP, args);
     let errors = "";
+    const progress = (chunk) => {
+      const lines = String(chunk).split(/\r?\n/);
+      for (const line of lines) {
+        const match = /\[download\]\s+(\d+(?:\.\d+)?)%/.exec(line);
+        if (match) job.pct = Math.min(100, Math.floor(Number(match[1])));
+        if (/\[Merger\]|\[VideoRemuxer\]/.test(line)) job.pct = 100;
+        if (/^ERROR:/.test(line.trim())) errors = line.trim();
+      }
+    };
+    child.stdout.on("data", progress);
     child.stderr.on("data", (chunk) => {
       errors += chunk;
+      progress(chunk);
     });
-    child.on("error", reject);
+    child.on("error", (error) => {
+      job.state = "error";
+      job.error = `yt-dlp: ${error.message}`;
+      resolve(job);
+    });
     child.on("close", (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(errors.trim().split("\n").pop() || `ffmpeg exit ${code}`));
+      if (job.state === "error") return resolve(job);
+      const file = findOutput(dir);
+      if (code === 0 && file) {
+        job.file = file;
+        job.size = fs.statSync(file).size;
+        job.pct = 100;
+        job.state = "ready";
+      } else {
+        job.state = "error";
+        const lines = String(errors).trim().split(/\r?\n/).filter(Boolean);
+        job.error = "yt-dlp: " + (lines.pop() || `exit ${code}`);
+      }
+      resolve(job);
     });
   });
-}
-
-function ensureMerged(id) {
-  if (building.has(id)) return building.get(id);
-  const job = jobs.get(id);
-  if (!job) return Promise.reject(new Error("unknown job"));
-  const work = (async () => {
-    const out = path.join(os.tmpdir(), `petros-${id}.mkv`);
-    if (fs.existsSync(out) && fs.statSync(out).size > 0) return out;
-    const videoPart = path.join(os.tmpdir(), `petros-${id}-v`);
-    const audioPart = path.join(os.tmpdir(), `petros-${id}-a`);
-    await fetchToFile(job.video, videoPart);
-    await fetchToFile(job.audio, audioPart);
-    await runFfmpeg(["-y", "-loglevel", "error", "-i", videoPart, "-i", audioPart, "-c", "copy", out]);
-    fs.rmSync(videoPart, { force: true });
-    fs.rmSync(audioPart, { force: true });
-    return out;
-  })();
-  building.set(id, work);
-  work.finally(() => building.delete(id)).catch(() => {});
-  return work;
+  job.promise.finally(() => {
+    if (job.state === "error") fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return job;
 }
 
 function serveFile(req, res, file, type) {
@@ -111,7 +143,7 @@ function serveFile(req, res, file, type) {
   const headers = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Expose-Headers": "content-length,content-range,accept-ranges,content-type,content-disposition",
-    "Content-Type": type || "video/x-matroska",
+    "Content-Type": type,
     "Accept-Ranges": "bytes",
   };
   const range = req.headers.range;
@@ -165,17 +197,37 @@ function proxyMedia(req, res, target) {
   });
 }
 
+setInterval(() => {
+  const cutoff = Date.now() - JOB_TTL_MS;
+  for (const [id, job] of jobs) {
+    if (job.createdAt > cutoff || job.state === "running") continue;
+    jobs.delete(id);
+    fs.rmSync(jobDir(id), { recursive: true, force: true });
+  }
+}, 15 * 60 * 1000).unref();
+
 http
   .createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     if (url.pathname === "/media") {
       return proxyMedia(req, res, url.searchParams.get("url") || "");
     }
+    if (url.pathname === "/status") {
+      const job = jobs.get(url.searchParams.get("id") || "");
+      if (!job) return send(res, 404, { state: "missing", error: "unknown job" });
+      return send(res, 200, { state: job.state, pct: job.pct, size: job.size, error: job.error });
+    }
     if (url.pathname === "/merged") {
-      const id = url.searchParams.get("id") || "";
-      return ensureMerged(id)
-        .then((file) => serveFile(req, res, file, "video/x-matroska"))
-        .catch((error) => send(res, 502, { error: String(error.message || error) }));
+      const job = jobs.get(url.searchParams.get("id") || "");
+      if (!job) return send(res, 404, { error: "unknown job" });
+      const answer = () => {
+        if (job.state === "ready") return serveFile(req, res, job.file, contentFor(job.file, "video/x-matroska"));
+        if (job.state === "error") return send(res, 502, { error: job.error || "merge failed" });
+        return send(res, 202, { state: job.state, pct: job.pct });
+      };
+      if (job.state !== "running") return answer();
+      job.promise.then(answer);
+      return;
     }
     if (url.pathname !== "/resolve") return send(res, 404, { error: "not found" });
     const target = url.searchParams.get("url") || "";
@@ -200,24 +252,22 @@ http
         const progressive = formats
           .filter((f) => f.url && f.vcodec !== "none" && f.acodec !== "none")
           .sort((a, b) => (b.height || 0) - (a.height || 0));
-        // Merging means downloading both streams on the server first, so for the
-        // split-stream case pick the smallest video-only stream up to 720p:
-        // that is the fastest to fetch and merge (a 1080p hour-long video is
-        // over a gigabyte and takes minutes before the first byte is served).
-        const videoCandidates = formats.filter((f) => f.url && f.vcodec !== "none" && f.acodec === "none");
-        const capped = videoCandidates.filter((f) => (f.height || 0) > 0 && (f.height || 0) <= 720);
-        const videoOnly = (capped.length ? capped : videoCandidates).sort(
-          (a, b) => (a.filesize || a.filesize_approx || 0) - (b.filesize || b.filesize_approx || 0),
-        );
-        const audioOnly = formats
-          .filter((f) => f.url && f.vcodec === "none" && f.acodec !== "none")
-          .sort((a, b) => (b.filesize || b.filesize_approx || 0) - (a.filesize || a.filesize_approx || 0));
+        const hasVideo = formats.some((f) => f.url && f.vcodec !== "none" && f.acodec === "none");
+        const hasAudio = formats.some((f) => f.url && f.vcodec === "none" && f.acodec !== "none");
         const title =
           String(info.title || "video")
             .replace(/[\\/:*?"<>|]+/g, " ")
             .trim()
             .slice(0, 80) || "video";
 
+        if (hasVideo && hasAudio && FFMPEG) {
+          const job = startJob(target, title);
+          return send(res, 200, {
+            url: `/petros-download/api/merged?id=${job.id}`,
+            status: `/petros-download/api/status?id=${job.id}`,
+            filename: `${title}.mkv`,
+          });
+        }
         if (progressive.length) {
           const pick = progressive[0];
           return send(res, 200, {
@@ -225,14 +275,9 @@ http
             filename: `${title}.${pick.ext || info.ext || "mp4"}`,
           });
         }
-        if (videoOnly.length && audioOnly.length && FFMPEG) {
-          const id = crypto.randomBytes(8).toString("hex");
-          jobs.set(id, { video: videoOnly[0].url, audio: audioOnly[0].url });
-          return send(res, 200, {
-            url: `/petros-download/api/merged?id=${id}`,
-            filename: `${title}.mkv`,
-          });
-        }
+        const audioOnly = formats
+          .filter((f) => f.url && f.vcodec === "none" && f.acodec !== "none")
+          .sort((a, b) => (b.filesize || b.filesize_approx || 0) - (a.filesize || a.filesize_approx || 0));
         if (audioOnly.length) {
           return send(res, 200, {
             url: "/petros-download/api/media?url=" + encodeURIComponent(audioOnly[0].url),
