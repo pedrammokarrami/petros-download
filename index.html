@@ -2572,6 +2572,13 @@ function renderFileLists() {
 /* ----------------------------------------------------------- file actions */
 async function getBlobFor(entry) {
   if (memoryBlobs.has(entry.id)) return memoryBlobs.get(entry.id);
+  if (entry.disk) {
+    const file = await readDiskFile(entry.id);
+    if (file) {
+      memoryBlobs.set(entry.id, file);
+      return file;
+    }
+  }
   try {
     const row = await dbGet(entry.id);
     if (row && row.blob) {
@@ -2624,14 +2631,19 @@ async function shareFile(entry) {
 async function deleteFileEntry(entry) {
   state.files = state.files.filter((item) => item.id !== entry.id);
   memoryBlobs.delete(entry.id);
+  if (entry.disk) await removeDiskFile(entry.id);
   try { await dbDelete(entry.id); } catch {}
   renderFileLists();
   renderSearch();
   renderSettings();
 }
 async function clearAllFiles() {
+  const removed = state.files.slice();
   state.files = [];
   memoryBlobs.clear();
+  for (const entry of removed) {
+    if (entry.disk) await removeDiskFile(entry.id);
+  }
   try { await dbClear(); } catch {}
   renderFileLists();
   renderSearch();
@@ -2797,46 +2809,123 @@ function planSegments(job) {
     const end = i === count - 1 ? job.total - 1 : start + size - 1;
     job.segments.push({ start, end, got: 0 });
   }
-  job.buffer = new Uint8Array(job.total);
+}
+
+/* Files above this size do not fit in one typed array (a 200 GB file answers
+   "Invalid typed array length: 224333358825"), so they stream to disk through
+   the origin private file system instead of being held in memory. */
+const MEMORY_LIMIT = 192 * 1024 * 1024;
+const PARTS_DIR = 'petros-parts';
+
+async function partsDir(create) {
+  if (!(navigator.storage && navigator.storage.getDirectory)) return null;
+  const root = await navigator.storage.getDirectory();
+  return root.getDirectoryHandle(PARTS_DIR, { create: Boolean(create) });
+}
+
+async function openDiskTarget(job) {
+  try {
+    const dir = await partsDir(true);
+    if (!dir) return null;
+    const handle = await dir.getFileHandle(job.id + '.part', { create: true });
+    if (typeof handle.createWritable !== 'function') return null;
+    const writable = await handle.createWritable({ keepExistingData: true });
+    return { handle, writable };
+  } catch {
+    return null;
+  }
+}
+
+async function readDiskFile(id) {
+  try {
+    const dir = await partsDir(false);
+    if (!dir) return null;
+    const handle = await dir.getFileHandle(id + '.part');
+    return await handle.getFile();
+  } catch {
+    return null;
+  }
+}
+
+async function removeDiskFile(id) {
+  try {
+    const dir = await partsDir(false);
+    if (dir) await dir.removeEntry(id + '.part');
+  } catch {}
+}
+
+function chunkStoreFor(job) {
+  if (job.disk && job.disk.writable) return 'disk';
+  if (job.buffer) return 'memory';
+  // No disk store in this browser: keep the chunks as blobs and join them at
+  // the end (the browser spills blobs to disk by itself).
+  job.parts = job.parts || new Map();
+  return 'parts';
 }
 
 async function runSegments(job) {
-  if (!job.buffer) job.buffer = new Uint8Array(job.total);
+  if (job.disk && !job.disk.writable) {
+    const reopened = await openDiskTarget(job);
+    job.disk = reopened || job.disk;
+  }
+  const store = chunkStoreFor(job);
   job.controller = new AbortController();
   const signal = job.controller.signal;
-  await Promise.all(job.segments.map(async (seg) => {
-    while (seg.got < seg.end - seg.start + 1) {
-      if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-      const from = seg.start + seg.got;
-      const response = await fetch(job.source || job.url, { headers: { Range: 'bytes=' + from + '-' + seg.end }, signal });
-      if (!response.ok && response.status !== 206) throw new Error('HTTP ' + response.status);
-      if (!response.body) throw new Error('no stream');
-      const reader = response.body.getReader();
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        const room = seg.end - seg.start + 1 - seg.got;
-        const value = chunk.value.length > room ? chunk.value.subarray(0, room) : chunk.value;
-        job.buffer.set(value, seg.start + seg.got);
-        seg.got += value.length;
-        job.received += value.length;
+  try {
+    await Promise.all(job.segments.map(async (seg, index) => {
+      while (seg.got < seg.end - seg.start + 1) {
+        if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        const from = seg.start + seg.got;
+        const response = await fetch(job.source || job.url, { headers: { Range: 'bytes=' + from + '-' + seg.end }, signal });
+        if (!response.ok && response.status !== 206) throw new Error('HTTP ' + response.status);
+        if (!response.body) throw new Error('no stream');
+        const reader = response.body.getReader();
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          const room = seg.end - seg.start + 1 - seg.got;
+          const value = chunk.value.length > room ? chunk.value.subarray(0, room) : chunk.value;
+          const offset = seg.start + seg.got;
+          if (store === 'disk') {
+            await job.disk.writable.write({ type: 'write', position: offset, data: value });
+          } else if (store === 'parts') {
+            let list = job.parts.get(index);
+            if (!list) { list = []; job.parts.set(index, list); }
+            list.push(new Blob([value]));
+          } else {
+            job.buffer.set(value, offset);
+          }
+          seg.got += value.length;
+          job.received += value.length;
+        }
       }
+    }));
+  } finally {
+    if (store === 'disk' && job.disk && job.disk.writable) {
+      try { await job.disk.writable.close(); } catch {}
+      job.disk.writable = null;
     }
-  }));
+  }
 }
 
 async function addCompletedFile(job, blob) {
   const entry = {
-    id: uid(),
+    id: job.disk ? job.id : uid(),
     name: job.name || nameFromUrl(job.url),
     type: blob.type || job.type || 'application/octet-stream',
     size: blob.size || job.total || 0,
     createdAt: Date.now(),
     category: categoryOf(job.name || '', blob.type || job.type || ''),
   };
+  if (job.disk) entry.disk = true;
   memoryBlobs.set(entry.id, blob);
   state.files.unshift(entry);
-  try { await dbPut({ ...entry, blob }); } catch {}
+  try {
+    // A disk-backed file keeps its bytes in the private file system, so only
+    // its details go in the IndexedDB row.
+    if (job.disk) await dbPut({ ...entry });
+    else await dbPut({ ...entry, blob });
+  } catch {}
   $('#srStatus').textContent = entry.name + ' ' + t('completedOne');
 }
 
@@ -2844,7 +2933,24 @@ async function finishRun(job) {
   if (job.canceled) return;
   job.status = 'done';
   job.received = job.total;
-  const blob = new Blob(job.buffer ? [job.buffer] : [], { type: job.type || 'application/octet-stream' });
+  let blob;
+  if (job.disk) {
+    if (job.disk.writable) {
+      try { await job.disk.writable.close(); } catch {}
+      job.disk.writable = null;
+    }
+    blob = await job.disk.handle.getFile();
+  } else if (job.parts) {
+    const chunks = [];
+    for (let i = 0; i < job.segments.length; i++) {
+      for (const part of job.parts.get(i) || []) chunks.push(part);
+    }
+    blob = new Blob(chunks, { type: job.type || 'application/octet-stream' });
+    job.parts = null;
+  } else {
+    blob = new Blob(job.buffer ? [job.buffer] : [], { type: job.type || 'application/octet-stream' });
+  }
+  job.buffer = null;
   await addCompletedFile(job, blob);
   removeActiveRow(job);
   state.downloads.delete(job.id);
@@ -2883,6 +2989,11 @@ function handleRunError(job, error) {
     job.speed = 0;
     job.error = '';
     job.buffer = null;
+    if (job.disk) {
+      removeDiskFile(job.id);
+      job.disk = null;
+    }
+    job.parts = null;
     job.segments = [];
     job.received = 0;
     job.total = 0;
@@ -2937,6 +3048,15 @@ async function startJob(job, options = {}) {
     }
     job.total = total;
     planSegments(job);
+    job.buffer = null;
+    job.parts = null;
+    job.disk = null;
+    if (total <= MEMORY_LIMIT) {
+      job.buffer = new Uint8Array(total);
+    } else {
+      job.disk = await openDiskTarget(job);
+      updateActiveRow(job);
+    }
     job.status = 'running';
     job._lastBytes = job.received;
     job.speed = 0;
@@ -2970,6 +3090,14 @@ function cancelJob(job) {
   job.canceled = true;
   job.pausedAfterAbort = false;
   try { if (job.controller) job.controller.abort(); } catch {}
+  if (job.disk) {
+    const disk = job.disk;
+    job.disk = null;
+    setTimeout(async () => {
+      try { if (disk.writable) await disk.writable.close(); } catch {}
+      await removeDiskFile(job.id);
+    }, 1200);
+  }
   removeActiveRow(job);
   state.downloads.delete(job.id);
   syncCounts();
