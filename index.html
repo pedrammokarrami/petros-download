@@ -2690,7 +2690,10 @@ async function loadFilesFromDb() {
 }
 
 /* -------------------------------------------------------- download engine */
-const CONNECTIONS = 4;
+// Eight connections start every file; a host that throttles each connection
+// gets more of them (up to MAX_CONNECTIONS) while the download runs.
+const CONNECTIONS = 8;
+const MAX_CONNECTIONS = 16;
 const YOUTUBE_ID = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/;
 // Download pages whose real file only appears after the page's own token is posted.
 // The share links of the file hosts FMHY lists (https://fmhy.net/file-tools/#file-hosts)
@@ -2749,7 +2752,7 @@ async function resolveMediaUrl(url, options = {}) {
       signal: AbortSignal.timeout(180000),
     });
     const payload = await response.json().catch(() => null);
-    if (response.ok && payload && payload.url) return { url: payload.url, name: payload.filename || name, statusUrl: payload.status || '' };
+    if (response.ok && payload && payload.url) return { url: payload.url, name: payload.filename || name, statusUrl: payload.status || '', direct: payload.direct || '' };
     if (payload && payload.error) resolverError = payload.error;
   } catch {}
   if (match) {
@@ -2910,6 +2913,9 @@ async function runDiskChunks(job, signal) {
     cursor += 1;
     return index;
   };
+  let failure = null;
+  const pending = new Set();
+  let started = 0;
   const worker = async () => {
     for (;;) {
       if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
@@ -2944,9 +2950,29 @@ async function runDiskChunks(job, signal) {
       }
     }
   };
+  // The pool follows job.connections: the tuner raises it while a host keeps
+  // every connection slow.
+  const spawn = () => {
+    while (started < (job.connections || CONNECTIONS)) {
+      started += 1;
+      const run = worker()
+        .catch((error) => {
+          if (!failure) {
+            failure = error;
+            try { if (job.controller) job.controller.abort(); } catch {}
+          }
+        })
+        .finally(() => pending.delete(run));
+      pending.add(run);
+    }
+  };
+  const grow = setInterval(spawn, 1500);
   try {
-    await Promise.all([worker(), worker(), worker(), worker()]);
+    spawn();
+    while (pending.size) await Promise.race(Array.from(pending));
+    if (failure) throw failure;
   } finally {
+    clearInterval(grow);
     if (job.disk && job.disk.writable) {
       try { await job.disk.writable.close(); } catch {}
       job.disk.writable = null;
@@ -3096,6 +3122,26 @@ function handleRunError(job, error) {
   }
 }
 
+// The host lets the page read the file itself when it answers a ranged
+// cross-origin request and exposes Content-Range. Then the download runs
+// straight from the host: faster for the visitor and no traffic on our server.
+async function directReadable(url) {
+  if (!/^https?:\/\//i.test(url || '')) return false;
+  try {
+    const probe = await fetch(url, {
+      headers: { Range: 'bytes=0-0' },
+      mode: 'cors',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
+    const readable = (probe.ok || probe.status === 206) && Boolean(probe.headers.get('content-range'));
+    try { if (probe.body) probe.body.cancel(); } catch {}
+    return readable;
+  } catch {
+    return false;
+  }
+}
+
 async function startJob(job, options = {}) {
   try {
     const resolved = await resolveMediaUrl(job.url, options);
@@ -3105,6 +3151,12 @@ async function startJob(job, options = {}) {
     await waitForServerMedia(job, resolved);
     if (job.canceled) return;
     job.source = resolved.url;
+    let directSource = '';
+    if (resolved.direct && resolved.direct !== resolved.url && await directReadable(resolved.direct)) {
+      if (job.canceled) return;
+      directSource = resolved.direct;
+      job.source = resolved.direct;
+    }
     updateActiveRow(job);
     const probe = await fetch(job.source, { headers: { Range: 'bytes=0-0' } });
     if (job.canceled) return;
@@ -3154,12 +3206,31 @@ async function startJob(job, options = {}) {
       else job.disk = await openDiskTarget(job);
     }
     updateActiveRow(job);
+    job.connections = CONNECTIONS;
+    job._tuneAt = 0;
     job.status = 'running';
     job._lastBytes = job.received;
     job.speed = 0;
     updateActiveRow(job);
-    await runSegments(job);
-    await finishRun(job);
+    let settled = false;
+    for (let attempt = 0; attempt < 2 && !settled; attempt += 1) {
+      try {
+        await runSegments(job);
+        settled = true;
+      } catch (error) {
+        // The host allowed the first read but not the whole file: take the
+        // rest through the server proxy instead of failing the download.
+        const fallback = attempt === 0 && job.source === directSource && directSource && !(error && error.name === 'AbortError') && !job.canceled;
+        if (!fallback) throw error;
+        job.source = resolved.url;
+        job.received = 0;
+        job.chunks = null;
+        planSegments(job);
+        if (job.total <= MEMORY_LIMIT && !job.disk) job.buffer = new Uint8Array(job.total);
+        updateActiveRow(job);
+      }
+    }
+    if (settled) await finishRun(job);
   } catch (error) {
     handleRunError(job, error);
   }
@@ -3215,6 +3286,7 @@ function startDownload(rawUrl) {
     buffer: null,
     segments: [],
     controller: null,
+    connections: CONNECTIONS,
     picker: pickSaveTarget(nameFromUrl(url)),
     type: '',
     speed: 0,
@@ -3482,6 +3554,7 @@ function tickDownloads(now, dt) {
       if (job.speed < 600) job.speed = 0;
       totalSpeed += job.speed;
       runningCount += 1;
+      tuneConnections(job, now);
     } else if (job.status !== 'running') {
       job.speed = 0;
       job._lastBytes = job.received;
@@ -3496,6 +3569,26 @@ function tickDownloads(now, dt) {
     lastPaint = now;
     for (const job of state.downloads.values()) updateActiveRow(job);
     updateSpeedPill(totalSpeed, runningCount);
+  }
+}
+
+// A host that hands out little per connection (file hosts often cap each one)
+// gets more connections while the download runs; a fast line needs none of it.
+function tuneConnections(job, now) {
+  if (!job || job.status !== 'running') return;
+  const current = job.connections || CONNECTIONS;
+  if (current >= MAX_CONNECTIONS) return;
+  if (!job._tuneAt) {
+    job._tuneAt = now + 6000;
+    return;
+  }
+  if (now < job._tuneAt) return;
+  job._tuneAt = now + 6000;
+  const remaining = job.total - job.received;
+  const perConnection = job.speed / current;
+  if (remaining > 64 * 1048576 && job.speed > 0 && perConnection < 1.5 * 1048576) {
+    job.connections = Math.min(MAX_CONNECTIONS, current * 2);
+    updateActiveRow(job);
   }
 }
 

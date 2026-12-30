@@ -335,7 +335,7 @@ async function resolveFilekeeper(target) {
     const location = post.headers.location;
     if (location) {
       const direct = new URL(location, target).toString();
-      return { url: "/petros-download/api/media?url=" + encodeURIComponent(direct), filename: fileName };
+      return fileResult(direct, fileName);
     }
   }
   throw new Error("filekeeper did not hand out a direct link");
@@ -355,6 +355,13 @@ const HOSTS_FILE = process.env.PETROS_HOSTS_FILE || path.join(__dirname, "hosts.
 
 function mediaUrlFor(direct) {
   return "/petros-download/api/media?url=" + encodeURIComponent(direct);
+}
+
+// A resolved file answers with the proxied URL and the real one: the page tries
+// the real URL first and keeps the proxy for hosts that block cross-origin reads
+// (or bind the link to the server's address).
+function fileResult(direct, filename) {
+  return { url: mediaUrlFor(direct), direct, filename };
 }
 
 function loadHosts() {
@@ -884,14 +891,14 @@ async function resolveDownloadPage(target, forceAi) {
   // with bytes on the first ranged request and needs no page work at all.
   const already = await probeDirect(target);
   if (already) {
-    return { url: mediaUrlFor(already), filename: nameFromDirect(already, fileNameFromPage("", target)) };
+    return fileResult(already, nameFromDirect(already, fileNameFromPage("", target)));
   }
   const page = await request(target, { headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml,*/*" } });
   if (page.status >= 400) throw new Error(`page answered HTTP ${page.status}`);
   const contentType = String(page.headers["content-type"] || "").toLowerCase();
   const fileName = fileNameFromPage(page.body || "", target);
   if (contentType && !/html|xml|text\/plain/i.test(contentType)) {
-    return { url: mediaUrlFor(target), filename: fileName };
+    return fileResult(target, fileName);
   }
   const html = page.body || "";
   const host = new URL(target).hostname.toLowerCase();
@@ -907,12 +914,12 @@ async function resolveDownloadPage(target, forceAi) {
           ? await sendPlan({ mode: "get", url: target, fields: rule.fields }, ctx)
           : await sendPlan({ mode: "post", url: target, fields: rule.fields }, ctx);
         const direct = await validate(planned);
-        if (direct) return { url: mediaUrlFor(direct), filename: fileName };
+        if (direct) return fileResult(direct, fileName);
         deleteHost(host);
       } catch {}
     }
     const generic = await validate(await tryGenericForm(target, html, ctx.cookies));
-    if (generic) return { url: mediaUrlFor(generic), filename: fileName };
+    if (generic) return fileResult(generic, fileName);
   }
   const plan = await askAiPlan(target, html);
   const mode = String(plan.mode || "").toLowerCase();
@@ -921,11 +928,11 @@ async function resolveDownloadPage(target, forceAi) {
   else if (mode !== "none") direct = await validate(await sendPlan(plan, ctx));
   if (direct) {
     if (mode !== "direct") learnRule(ctx, plan);
-    return { url: mediaUrlFor(direct), filename: fileName };
+    return fileResult(direct, fileName);
   }
   if (forceAi) {
     const generic = await validate(await tryGenericForm(target, html, ctx.cookies));
-    if (generic) return { url: mediaUrlFor(generic), filename: fileName };
+    if (generic) return fileResult(generic, fileName);
   }
   throw new Error("no direct file link found on this page" + (plan && plan.reason ? ": " + plan.reason : ""));
 }
@@ -971,6 +978,7 @@ function resolveWithYtdlp(target, timeoutMs = 120000) {
           const pick = progressive[0];
           return resolve({
             url: "/petros-download/api/media?url=" + encodeURIComponent(pick.url),
+            direct: pick.url,
             filename: `${title}.${pick.ext || info.ext || "mp4"}`,
           });
         }
@@ -980,6 +988,7 @@ function resolveWithYtdlp(target, timeoutMs = 120000) {
         if (audioOnly.length) {
           return resolve({
             url: "/petros-download/api/media?url=" + encodeURIComponent(audioOnly[0].url),
+            direct: audioOnly[0].url,
             filename: `${title}.${audioOnly[0].ext || "m4a"}`,
           });
         }
@@ -998,7 +1007,7 @@ async function resolveAny(target, wantAi) {
     if (known && known.url) {
       const direct = await probeDirect(known.url);
       if (direct) {
-        return { url: mediaUrlFor(direct), filename: known.filename || nameFromDirect(direct, fileNameFromPage("", target)) };
+        return fileResult(direct, known.filename || nameFromDirect(direct, fileNameFromPage("", target)));
       }
     }
   } catch {}
