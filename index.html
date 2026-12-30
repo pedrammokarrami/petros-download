@@ -1941,6 +1941,7 @@ const STRINGS = {
     errMergeMissing: 'The merge job on the server was not found — try again.',
     errMergeTimeout: 'Preparing on the server took too long — try again.',
     errCors: 'The target server did not allow this page to read the file (CORS). Paste a direct file link, or the download may still start in the browser.',
+    errQuota: 'Not enough space left for this file — free some space and try again.',
     errNoRange: 'The server did not expose a size to this page; the file was fetched in one piece.',
     completedOne: 'saved to the File Manager',
     getApp: 'Download apps',
@@ -1998,6 +1999,7 @@ const STRINGS = {
     errMergeMissing: 'کار ادغام روی سرور پیدا نشد؛ دوباره امتحان کن.',
     errMergeTimeout: 'آماده‌سازی روی سرور طول کشید؛ دوباره امتحان کن.',
     errCors: 'سرور مقصد به این صفحه اجازهٔ خواندن فایل را نداد (CORS)؛ لینک مستقیم فایل بده یا ممکن است دانلود در مرورگر شروع شود.',
+    errQuota: 'فضای کافی برای این فایل نمانده — کمی فضا خالی کنید و دوباره تلاش کنید.',
     errNoRange: 'سرور اندازهٔ فایل را به این صفحه نداد؛ فایل یک‌تکه گرفته شد.',
     completedOne: 'در مدیر فایل ذخیره شد',
     getApp: 'دانلود برنامه‌ها',
@@ -2812,9 +2814,14 @@ function planSegments(job) {
 }
 
 /* Files above this size do not fit in one typed array (a 200 GB file answers
-   "Invalid typed array length: 224333358825"), so they stream to disk through
-   the origin private file system instead of being held in memory. */
+   "Invalid typed array length: 224333358825"), so they stream to disk: into a
+   file the visitor picks (desktop) or into the origin private file system.
+   Disk downloads move forward in 8 MB pieces written in order, so the file
+   grows with the bytes received instead of jumping to the last segment's
+   offset (that jump made the browser count the whole file as used and answer
+   "it would cause the application to exceed its storage quota"). */
 const MEMORY_LIMIT = 192 * 1024 * 1024;
+const DISK_CHUNK = 8 * 1024 * 1024;
 const PARTS_DIR = 'petros-parts';
 
 async function partsDir(create) {
@@ -2830,7 +2837,35 @@ async function openDiskTarget(job) {
     const handle = await dir.getFileHandle(job.id + '.part', { create: true });
     if (typeof handle.createWritable !== 'function') return null;
     const writable = await handle.createWritable({ keepExistingData: true });
-    return { handle, writable };
+    return { handle, writable, picked: false };
+  } catch {
+    return null;
+  }
+}
+
+// Desktops (browsers and our desktop apps) can stream into a file the visitor
+// picks, outside the browser's storage quota. Phones and Safari use the page's
+// own storage.
+function canPickFile() {
+  if (typeof window.showSaveFilePicker !== 'function') return false;
+  const ua = navigator.userAgent || '';
+  const mobile = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobi/i.test(ua);
+  return !mobile;
+}
+
+function pickSaveTarget(name) {
+  if (!canPickFile()) return null;
+  try {
+    return window.showSaveFilePicker({ suggestedName: name || 'download', startIn: 'downloads' });
+  } catch {
+    return null;
+  }
+}
+
+async function openPickedTarget(picked) {
+  try {
+    const writable = await picked.createWritable();
+    return { handle: picked, writable, picked: true };
   } catch {
     return null;
   }
@@ -2863,49 +2898,97 @@ function chunkStoreFor(job) {
   return 'parts';
 }
 
-async function runSegments(job) {
-  if (job.disk && !job.disk.writable) {
-    const reopened = await openDiskTarget(job);
-    job.disk = reopened || job.disk;
-  }
-  const store = chunkStoreFor(job);
-  job.controller = new AbortController();
-  const signal = job.controller.signal;
-  try {
-    await Promise.all(job.segments.map(async (seg, index) => {
-      while (seg.got < seg.end - seg.start + 1) {
-        if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-        const from = seg.start + seg.got;
-        const response = await fetch(job.source || job.url, { headers: { Range: 'bytes=' + from + '-' + seg.end }, signal });
-        if (!response.ok && response.status !== 206) throw new Error('HTTP ' + response.status);
-        if (!response.body) throw new Error('no stream');
-        const reader = response.body.getReader();
-        for (;;) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          const room = seg.end - seg.start + 1 - seg.got;
-          const value = chunk.value.length > room ? chunk.value.subarray(0, room) : chunk.value;
-          const offset = seg.start + seg.got;
-          if (store === 'disk') {
-            await job.disk.writable.write({ type: 'write', position: offset, data: value });
-          } else if (store === 'parts') {
-            let list = job.parts.get(index);
-            if (!list) { list = []; job.parts.set(index, list); }
-            list.push(new Blob([value]));
-          } else {
-            job.buffer.set(value, offset);
+async function runDiskChunks(job, signal) {
+  const size = DISK_CHUNK;
+  const count = Math.max(1, Math.ceil(job.total / size));
+  if (!job.chunks || job.chunks.length !== count) job.chunks = new Array(count).fill(false);
+  let cursor = 0;
+  const take = () => {
+    while (cursor < count && job.chunks[cursor]) cursor += 1;
+    if (cursor >= count) return -1;
+    const index = cursor;
+    cursor += 1;
+    return index;
+  };
+  const worker = async () => {
+    for (;;) {
+      if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      const index = take();
+      if (index < 0) return;
+      const start = index * size;
+      const end = Math.min(job.total - 1, start + size - 1);
+      let got = 0;
+      try {
+        while (got < end - start + 1) {
+          if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+          const from = start + got;
+          const response = await fetch(job.source || job.url, { headers: { Range: 'bytes=' + from + '-' + end }, signal });
+          if (!response.ok && response.status !== 206) throw new Error('HTTP ' + response.status);
+          if (!response.body) throw new Error('no stream');
+          const reader = response.body.getReader();
+          for (;;) {
+            const piece = await reader.read();
+            if (piece.done) break;
+            const room = end - start + 1 - got;
+            const value = piece.value.length > room ? piece.value.subarray(0, room) : piece.value;
+            await job.disk.writable.write({ type: 'write', position: start + got, data: value });
+            got += value.length;
+            job.received += value.length;
           }
-          seg.got += value.length;
-          job.received += value.length;
         }
+        job.chunks[index] = true;
+      } catch (error) {
+        // A half-written piece is fetched again after a resume.
+        job.received = Math.max(0, job.received - got);
+        throw error;
       }
-    }));
+    }
+  };
+  try {
+    await Promise.all([worker(), worker(), worker(), worker()]);
   } finally {
-    if (store === 'disk' && job.disk && job.disk.writable) {
+    if (job.disk && job.disk.writable) {
       try { await job.disk.writable.close(); } catch {}
       job.disk.writable = null;
     }
   }
+}
+
+async function runSegments(job) {
+  if (job.disk && !job.disk.writable) {
+    const reopened = job.disk.picked ? await openPickedTarget(job.disk.handle) : await openDiskTarget(job);
+    if (reopened) job.disk = reopened;
+  }
+  const store = chunkStoreFor(job);
+  job.controller = new AbortController();
+  const signal = job.controller.signal;
+  if (store === 'disk') return runDiskChunks(job, signal);
+  await Promise.all(job.segments.map(async (seg, index) => {
+    while (seg.got < seg.end - seg.start + 1) {
+      if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      const from = seg.start + seg.got;
+      const response = await fetch(job.source || job.url, { headers: { Range: 'bytes=' + from + '-' + seg.end }, signal });
+      if (!response.ok && response.status !== 206) throw new Error('HTTP ' + response.status);
+      if (!response.body) throw new Error('no stream');
+      const reader = response.body.getReader();
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        const room = seg.end - seg.start + 1 - seg.got;
+        const value = chunk.value.length > room ? chunk.value.subarray(0, room) : chunk.value;
+        const offset = seg.start + seg.got;
+        if (store === 'parts') {
+          let list = job.parts.get(index);
+          if (!list) { list = []; job.parts.set(index, list); }
+          list.push(new Blob([value]));
+        } else {
+          job.buffer.set(value, offset);
+        }
+        seg.got += value.length;
+        job.received += value.length;
+      }
+    }
+  }));
 }
 
 async function addCompletedFile(job, blob) {
@@ -2917,7 +3000,10 @@ async function addCompletedFile(job, blob) {
     createdAt: Date.now(),
     category: categoryOf(job.name || '', blob.type || job.type || ''),
   };
-  if (job.disk) entry.disk = true;
+  if (job.disk) {
+    if (job.disk.picked) entry.saved = true;
+    else entry.disk = true;
+  }
   memoryBlobs.set(entry.id, blob);
   state.files.unshift(entry);
   try {
@@ -2978,7 +3064,11 @@ function handleRunError(job, error) {
   job.status = 'failed';
   job.speed = 0;
   const text = String((error && error.message) || error);
-  job.error = /Failed to fetch|NetworkError|Load failed/i.test(text) ? t('errCors') : text;
+  job.error = /Failed to fetch|NetworkError|Load failed/i.test(text)
+    ? t('errCors')
+    : /quota/i.test(text + ' ' + ((error && error.name) || ''))
+      ? t('errQuota')
+      : text;
   updateActiveRow(job);
   renderSearch();
   // A failed download is asked about once: the resolver looks again with AI.
@@ -2989,11 +3079,13 @@ function handleRunError(job, error) {
     job.speed = 0;
     job.error = '';
     job.buffer = null;
-    if (job.disk) {
+    if (job.disk && !job.disk.picked) {
       removeDiskFile(job.id);
-      job.disk = null;
     }
+    job.disk = null;
     job.parts = null;
+    job.chunks = null;
+    job.picker = null;
     job.segments = [];
     job.received = 0;
     job.total = 0;
@@ -3050,13 +3142,18 @@ async function startJob(job, options = {}) {
     planSegments(job);
     job.buffer = null;
     job.parts = null;
-    job.disk = null;
-    if (total <= MEMORY_LIMIT) {
-      job.buffer = new Uint8Array(total);
-    } else {
-      job.disk = await openDiskTarget(job);
-      updateActiveRow(job);
+    job.chunks = null;
+    let picked = null;
+    if (job.picker) {
+      try { picked = await job.picker; } catch { picked = null; }
+      job.picker = null;
     }
+    job.disk = picked ? await openPickedTarget(picked) : null;
+    if (!job.disk) {
+      if (total <= MEMORY_LIMIT) job.buffer = new Uint8Array(total);
+      else job.disk = await openDiskTarget(job);
+    }
+    updateActiveRow(job);
     job.status = 'running';
     job._lastBytes = job.received;
     job.speed = 0;
@@ -3095,7 +3192,7 @@ function cancelJob(job) {
     job.disk = null;
     setTimeout(async () => {
       try { if (disk.writable) await disk.writable.close(); } catch {}
-      await removeDiskFile(job.id);
+      if (!disk.picked) await removeDiskFile(job.id);
     }, 1200);
   }
   removeActiveRow(job);
@@ -3118,6 +3215,7 @@ function startDownload(rawUrl) {
     buffer: null,
     segments: [],
     controller: null,
+    picker: pickSaveTarget(nameFromUrl(url)),
     type: '',
     speed: 0,
     prep: 0,
