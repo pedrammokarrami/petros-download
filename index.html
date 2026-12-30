@@ -1387,6 +1387,129 @@
   /* dock buttons keep their own widths (no flex growth) */
   .dock-btn[data-nav="home"], .dock-btn[data-nav="settings"] { flex: none; }
 </style>
+<style id="petros-art-depth">
+  /* ============================================================
+     PETROS-ART — depth pass: more air between the two home frames,
+     half the amber halo around the controls, and a full raised shadow
+     (dark drop + top highlight + lower inner shade) on every button.
+     ============================================================ */
+
+  /* 1 — space between Active Downloads and File Manager */
+  .home-grid { display: flex; flex-direction: column; gap: 26px; }
+  @media (min-width: 1280px) {
+    .home-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+  }
+
+  /* 2 — half the amber light, and every control lifted off the page */
+  :root {
+    --accent-glow: rgba(216, 155, 72, 0.17);
+    --shadow-amber-active:
+      0 0 0 1px rgba(242, 190, 107, 0.6),
+      0 0 11px rgba(216, 155, 72, 0.14),
+      0 12px 24px rgba(0, 0, 0, 0.55),
+      inset 0 2px 0 rgba(255, 246, 226, 0.28),
+      inset 0 -5px 10px rgba(0, 0, 0, 0.5);
+    --shadow-btn-subtle:
+      0 12px 24px rgba(0, 0, 0, 0.58),
+      0 3px 6px rgba(0, 0, 0, 0.5),
+      inset 0 2px 0 rgba(255, 255, 255, 0.16),
+      inset 0 -5px 10px rgba(0, 0, 0, 0.5);
+  }
+
+  .speed-pill { box-shadow: 0 0 10px rgba(216, 155, 72, 0.08), var(--shadow-btn-subtle); }
+  .speed-pill.live { box-shadow: 0 0 12px rgba(216, 155, 72, 0.17), var(--shadow-amber-active); }
+
+  .apps-trigger { box-shadow: 0 8px 18px rgba(216, 155, 72, 0.08), var(--shadow-btn-subtle); }
+  .apps-trigger::before { opacity: 0.6; background: radial-gradient(closest-side, rgba(216, 155, 72, 0.11), transparent 74%); }
+
+  .icon-btn:hover, .orb-btn:hover, .chip:hover, .apps-trigger:hover, .seg button:hover,
+  .danger-btn:hover, .platform-download:hover {
+    box-shadow: 0 0 0 1px rgba(255, 190, 110, 0.32), 0 0 12px -4px rgba(255, 165, 70, 0.18), var(--shadow-btn-subtle);
+  }
+
+  .add-btn { box-shadow: var(--shadow-amber-active); }
+  .add-btn::before { background: radial-gradient(closest-side, rgba(216, 155, 72, 0.14), transparent 74%); }
+  .add-btn:hover {
+    border-color: rgba(242, 190, 107, 0.85);
+    box-shadow: 0 0 0 1px rgba(242, 190, 107, 0.66), 0 0 16px rgba(216, 155, 72, 0.15), 0 12px 24px rgba(0, 0, 0, 0.55), inset 0 2px 0 rgba(255, 246, 226, 0.32), inset 0 -5px 10px rgba(0, 0, 0, 0.5);
+  }
+
+  .chip[aria-selected="true"] {
+    box-shadow:
+      0 0 0 1px rgba(255, 190, 110, 0.26),
+      0 0 11px rgba(216, 155, 72, 0.17),
+      -6px -6px 16px -8px rgba(120, 210, 255, 0.28),
+      0 12px 22px rgba(0, 0, 0, 0.55),
+      inset 0 2px 0 rgba(255, 244, 220, 0.24),
+      inset 0 -5px 10px rgba(0, 0, 0, 0.45);
+  }
+
+  .panel--tab .panel-head .group-count { text-shadow: 0 0 8px rgba(216, 155, 72, 0.22); }
+  .dropzone-inner { box-shadow: 0 0 30px rgba(216, 155, 72, 0.09); }
+  [role="switch"][aria-checked="true"] { box-shadow: inset 0 0 0 1px rgba(242, 190, 107, 0.68), 0 0 10px rgba(216, 155, 72, 0.15); }
+
+  /* the four dock pieces keep their shapes, lose half the halo and gain the same raised edge */
+  .dock-btn[data-nav="home"] {
+    box-shadow:
+      0 0 0 1px rgba(242, 190, 107, 0.26),
+      0 0 11px rgba(216, 155, 72, 0.16),
+      -8px -8px 24px -10px rgba(110, 200, 255, 0.32),
+      0 18px 28px rgba(0, 0, 0, 0.6),
+      0 4px 8px rgba(0, 0, 0, 0.5),
+      inset 0 2px 1px rgba(255, 242, 214, 0.3),
+      inset 0 -12px 20px rgba(0, 0, 0, 0.5);
+  }
+  .dock-btn[data-nav="home"]::before { box-shadow: inset 0 0 14px rgba(120, 205, 255, 0.07), 0 0 9px rgba(216, 155, 72, 0.08); }
+  .dock-btn[data-nav="home"]:not([aria-current="page"]) {
+    box-shadow:
+      0 0 0 1px rgba(235, 212, 178, 0.12),
+      0 14px 24px rgba(0, 0, 0, 0.55),
+      0 3px 6px rgba(0, 0, 0, 0.5),
+      inset 0 2px 0 rgba(255, 255, 255, 0.14),
+      inset 0 -10px 16px rgba(0, 0, 0, 0.5);
+  }
+  .dock-btn[data-nav="home"] .dock-ico { filter: drop-shadow(0 0 5px rgba(242, 190, 107, 0.45)); }
+  .dock-btn[data-nav="home"]:not([aria-current="page"]) .dock-ico { filter: none; }
+  .dock-btn[data-nav="home"] .dock-label { text-shadow: 0 0 8px rgba(242, 190, 107, 0.18); }
+
+  .dock-btn[data-nav="search"] .dock-ico {
+    box-shadow:
+      inset 0 3px 8px rgba(0, 0, 0, 0.6),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      inset 0 -8px 14px rgba(255, 255, 255, 0.05),
+      0 16px 26px rgba(0, 0, 0, 0.6),
+      0 3px 6px rgba(0, 0, 0, 0.5) !important;
+  }
+  .dock-btn[data-nav="search"][aria-current="page"] .dock-ico {
+    box-shadow:
+      0 0 0 1px rgba(242, 190, 107, 0.45),
+      0 0 9px rgba(216, 155, 72, 0.16),
+      0 16px 26px rgba(0, 0, 0, 0.6),
+      inset 0 3px 8px rgba(0, 0, 0, 0.55) !important;
+  }
+  .dock-btn[data-nav="files"] .dock-ico::before {
+    box-shadow:
+      inset 0 2px 6px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      inset 0 -8px 14px rgba(255, 255, 255, 0.05),
+      0 16px 26px rgba(0, 0, 0, 0.6),
+      0 3px 6px rgba(0, 0, 0, 0.5);
+  }
+  .dock-btn[data-nav="files"][aria-current="page"] .dock-ico::before {
+    box-shadow:
+      0 0 0 1px rgba(242, 190, 107, 0.45),
+      0 0 9px rgba(216, 155, 72, 0.16),
+      0 16px 26px rgba(0, 0, 0, 0.6),
+      inset 0 2px 6px rgba(0, 0, 0, 0.55);
+  }
+  .dock-btn[data-nav="settings"], .dock-btn[data-nav="settings"][aria-current="page"] {
+    box-shadow:
+      0 14px 24px rgba(0, 0, 0, 0.55),
+      0 3px 6px rgba(0, 0, 0, 0.5),
+      inset 0 2px 0 rgba(255, 255, 255, 0.14),
+      inset 0 -5px 10px rgba(0, 0, 0, 0.45);
+  }
+</style>
 </head>
 <body>
 <canvas id="void" aria-hidden="true"></canvas>
