@@ -765,8 +765,13 @@ function rewrittenDirect(target) {
 
 function nameFromDirect(direct, fallback) {
   try {
-    const last = new URL(direct).pathname.split("/").filter(Boolean).pop() || "";
-    if (last && last.includes(".")) return decodeURIComponent(last);
+    const url = new URL(direct);
+    const query = decodeURIComponent(url.search);
+    const fromQuery = /filename="?([^&;"]+)"?/i.exec(query);
+    const last = decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() || "");
+    for (const candidate of [fromQuery ? fromQuery[1] : "", last]) {
+      if (candidate && /\.[a-z0-9]{2,8}$/i.test(candidate)) return candidate.trim();
+    }
   } catch {}
   return fallback;
 }
