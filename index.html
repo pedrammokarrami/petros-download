@@ -764,7 +764,7 @@ const STRINGS = {
     motionTitle: 'Reduce motion', motionDesc: 'Turns the entrance choreography and waves into quiet fades.',
     aiFixTitle: 'AI auto-fix', aiFixDesc: 'When a download fails, the AI finds the direct file link and the download is retried once.',
     localAiTitle: 'Local AI server', localAiDesc: 'Each visitor gets a private AI server in this browser (from petros-ai-api), with its own address and key.',
-    localAiReady: 'Ready on this device', localAiOff: 'Not available in this browser — downloads still work.', localAiKeyLabel: 'Key',
+    localAiReady: 'Ready on this device', localAiOff: 'Not available in this browser — downloads still work.', localAiKeyLabel: 'Key', localAiInPage: 'No service worker here — the AI runs inside this page',
     storageTitle: 'Storage',
     clearFiles: 'Delete all files',
     filesWord: 'files',
@@ -820,7 +820,7 @@ const STRINGS = {
     motionTitle: 'کاهش حرکت', motionDesc: 'ورود بخش‌ها و موج‌ها به محو شدن آرام تبدیل می‌شود.',
     aiFixTitle: 'رفع خودکار با هوش مصنوعی', aiFixDesc: 'وقتی دانلودی خطا خورد، هوش مصنوعی لینک مستقیم فایل را پیدا می‌کند و دانلود یک بار دیگر تلاش می‌شود.',
     localAiTitle: 'سرور هوش مصنوعی محلی', localAiDesc: 'هر کاربر یک سرور هوش مصنوعی خصوصی در همین مرورگر دارد (از petros-ai-api) با آدرس و کلید خودش.',
-    localAiReady: 'روی همین دستگاه آماده است', localAiOff: 'در این مرورگر در دسترس نیست — دانلودها کار می‌کنند.', localAiKeyLabel: 'کلید',
+    localAiReady: 'روی همین دستگاه آماده است', localAiOff: 'در این مرورگر در دسترس نیست — دانلودها کار می‌کنند.', localAiKeyLabel: 'کلید', localAiInPage: 'اینجا Service Worker نیست — هوش مصنوعی داخل همین صفحه اجرا می‌شود',
     storageTitle: 'فضای ذخیره‌سازی',
     clearFiles: 'پاک کردن همهٔ فایل‌ها',
     filesWord: 'فایل',
@@ -1922,7 +1922,7 @@ function paintLocalAi() {
     statusEl.textContent = t('localAiReady');
     if (endpointEl) {
       endpointEl.hidden = false;
-      endpointEl.textContent = localAi.url;
+      endpointEl.textContent = localAi.url || t('localAiInPage');
     }
     if (keyEl) {
       keyEl.hidden = false;
@@ -1935,8 +1935,43 @@ function paintLocalAi() {
   }
 }
 
+// Without a service worker (some in-app browsers) the same keyless chain the
+// AI server uses still runs inside this page, for this visitor alone.
+async function localAiChat(messages, model = 'petros-auto') {
+  const order = model === 'petros-auto' ? ['openai-fast', 'deepseek/deepseek-v4:free'] : [model];
+  for (const id of order) {
+    try {
+      const url = id === 'openai-fast' ? 'https://text.pollinations.ai/openai' : 'https://www.grexlabs.in/api/v1/chat/completions';
+      const payload = id === 'openai-fast'
+        ? { model: id, messages, private: true, referrer: 'petros-download' }
+        : { model: id, messages };
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      const content = (((data.choices || [])[0] || {}).message || {}).content;
+      if (typeof content === 'string' && content.trim()) return content;
+    } catch {}
+  }
+  throw new Error('local AI unreachable');
+}
+
 async function initLocalAi() {
   window.__localAiState = 'starting';
+  let instanceId = localStorage.getItem('petros-ai-instance') || '';
+  if (!/^[a-z0-9]{8,64}$/.test(instanceId)) {
+    instanceId = randomHex('', 16);
+    try { localStorage.setItem('petros-ai-instance', instanceId); } catch {}
+  }
+  let apiKey = localStorage.getItem('petros-ai-key') || '';
+  if (!apiKey.startsWith('pk_local_')) {
+    apiKey = randomHex('pk_local_', 20);
+    try { localStorage.setItem('petros-ai-key', apiKey); } catch {}
+  }
+  localAi = { instanceId, apiKey, url: '', mode: 'page' };
   try {
     if (!('serviceWorker' in navigator)) throw new Error('no service worker');
     const scope = new URL('./ai/', location.href).href;
@@ -1944,28 +1979,19 @@ async function initLocalAi() {
     const registration = await navigator.serviceWorker.ready;
     const worker = registration.active || registration.waiting || registration.installing;
     if (!worker) throw new Error('worker not active');
-    let instanceId = localStorage.getItem('petros-ai-instance') || '';
-    if (!/^[a-z0-9]{8,64}$/.test(instanceId)) {
-      instanceId = randomHex('', 16);
-      localStorage.setItem('petros-ai-instance', instanceId);
-    }
-    let apiKey = localStorage.getItem('petros-ai-key') || '';
-    if (!apiKey.startsWith('pk_local_')) {
-      apiKey = randomHex('pk_local_', 20);
-      localStorage.setItem('petros-ai-key', apiKey);
-    }
     await new Promise((resolve) => {
       const channel = new MessageChannel();
       channel.port1.onmessage = () => resolve();
       worker.postMessage({ type: 'petros-local-config', instanceId, apiKey }, [channel.port2]);
       setTimeout(resolve, 1500);
     });
-    localAi = { instanceId, apiKey, url: scope + 'u/' + instanceId + '/v1' };
-    window.__localAi = localAi;
+    localAi.url = scope + 'u/' + instanceId + '/v1';
+    localAi.mode = 'service-worker';
   } catch (error) {
-    localAi = null;
     window.__localAiError = String((error && error.message) || error);
   }
+  window.__localAi = localAi;
+  window.petrosLocalAi = { instanceId, apiKey, url: localAi.url, chat: localAiChat };
   window.__localAiState = 'done';
   paintLocalAi();
 }
