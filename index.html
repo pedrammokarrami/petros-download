@@ -994,58 +994,152 @@
   .orb-btn { background: var(--bg-glass-subtle); border: 1px solid var(--border-neutral); box-shadow: var(--shadow-btn-subtle); }
   .file-badge { color: var(--accent-amber-bright); background: rgba(216, 155, 72, 0.1); box-shadow: inset 0 0 0 1px rgba(242, 190, 107, 0.3); }
 
-  /* asymmetric bottom navigation (wide Downloads, circle Search, square Files, capsule Settings) */
+  /* asymmetric bottom navigation — the four shapes are NOT equal-sized.
+     Shared material (smoked raised glass, thin champagne-silver edge, dark graphite base),
+     four geometries:
+       Downloads  capsule 1.65:1, double glass frame, icy-blue top-left + warm amber bottom-right
+       Search     full circle 1:1 (0.85 of the Downloads height), convex glass, deep inner shadow
+       Files      tilted squircle 1:1, same size as Search, neutral edge
+       Settings   low capsule 2.2:1, horizontal, matte edge, no amber glow */
   .dock {
-    display: grid; grid-template-columns: 1.25fr 0.85fr 0.85fr 1.15fr; gap: 10px; padding: 10px;
-    max-width: 470px; border-radius: 28px;
-    background: rgba(12, 14, 18, 0.92); border: 1px solid var(--border-neutral);
-    box-shadow: var(--shadow-panel); backdrop-filter: none;
+    --d-h: clamp(50px, 16vw, 78px);
+    --d-w: calc(var(--d-h) * 1.65);
+    --s-sz: calc(var(--d-h) * 0.85);
+    --t-h: calc(var(--d-h) * 0.62);
+    --t-w: calc(var(--t-h) * 2.2);
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    max-width: 490px; padding: 12px 14px; border-radius: 38px;
+    background: rgba(14, 16, 21, 0.72); border: 1px solid rgba(255, 255, 255, 0.07);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6); backdrop-filter: blur(18px);
   }
   .dock-btn {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    min-height: 64px; padding: 0; border-radius: 22px;
-    background: var(--bg-glass-subtle); border: 1px solid var(--border-neutral);
-    box-shadow: var(--shadow-btn-subtle); color: var(--text-secondary);
-    font-size: 12px; font-weight: 600;
+    position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 4px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; border-radius: 0;
+    color: #c8ccd4; font-size: 12px; font-weight: 600; letter-spacing: 0;
+    transition: transform 160ms cubic-bezier(0.2, 0.85, 0.25, 1);
   }
-  .dock-btn .dock-ico { width: 30px; height: 30px; border: 0; background: none !important; box-shadow: none !important; color: inherit; border-radius: 0; }
-  .dock-btn .dock-ico svg { width: 22px; height: 22px; }
-  .dock-btn[aria-current="page"] {
-    color: var(--text-primary); border-color: rgba(242, 190, 107, 0.78);
-    background: radial-gradient(circle at 50% 0%, rgba(242, 190, 107, 0.22), rgba(22, 20, 23, 0.95));
-    box-shadow: var(--shadow-amber-active);
+  .dock-btn:active { transform: scale(0.97); }
+  .dock-btn .dock-ico {
+    display: grid; place-items: center; width: auto; height: auto; border-radius: 0;
+    background: none !important; box-shadow: none !important; border: 0; color: inherit;
   }
-  .dock-btn[data-nav="search"], .dock-btn[data-nav="files"] {
-    background: none; border-color: transparent; box-shadow: none;
+  .dock-btn .dock-ico svg { width: 24px; height: 24px; }
+  .dock-label { white-space: nowrap; line-height: 1; }
+
+  /* 1 — Downloads: the primary capsule with the double glass frame */
+  .dock-btn[data-nav="home"] {
+    width: var(--d-w); height: var(--d-h); border-radius: 999px; padding: 6px 15px 8px;
+    background:
+      radial-gradient(120% 95% at 16% 0%, rgba(118, 214, 255, 0.26), transparent 56%),
+      radial-gradient(130% 110% at 90% 104%, rgba(242, 190, 107, 0.34), transparent 62%),
+      linear-gradient(180deg, rgba(62, 66, 76, 0.55), rgba(15, 17, 22, 0.92));
+    border: 1px solid rgba(235, 212, 178, 0.4);
+    box-shadow:
+      0 0 0 1px rgba(242, 190, 107, 0.32),
+      0 0 22px rgba(216, 155, 72, 0.34),
+      -8px -8px 24px -10px rgba(110, 200, 255, 0.5),
+      inset 0 1px 1px rgba(255, 242, 214, 0.35),
+      inset 0 -10px 18px rgba(0, 0, 0, 0.45);
+    color: #fff4e2;
   }
-  .dock-btn[data-nav="search"] .dock-ico, .dock-btn[data-nav="files"] .dock-ico {
-    width: 46px; height: 46px; display: grid; place-items: center;
-    border-radius: 50%; background: var(--bg-glass-subtle) !important;
-    border: 1px solid var(--border-neutral); box-shadow: var(--shadow-btn-subtle) !important;
-    color: var(--text-secondary);
+  .dock-btn[data-nav="home"]::before {
+    content: ""; position: absolute; inset: -6px; border-radius: 999px; pointer-events: none;
+    border: 1px solid rgba(235, 212, 178, 0.2);
+    box-shadow: inset 0 0 14px rgba(120, 205, 255, 0.1), 0 0 18px rgba(216, 155, 72, 0.16);
   }
-  .dock-btn[data-nav="files"] .dock-ico { border-radius: 15px; }
-  .dock-btn[data-nav="search"][aria-current="page"], .dock-btn[data-nav="files"][aria-current="page"] {
-    background: none; border-color: transparent; box-shadow: none; color: var(--text-primary);
+  .dock-btn[data-nav="home"] .dock-ico { width: 28px; height: 30px; color: #ffe2b2; filter: drop-shadow(0 0 7px rgba(242, 190, 107, 0.8)); }
+  .dock-btn[data-nav="home"] .dock-label { font-size: 13px; font-weight: 700; text-shadow: 0 0 12px rgba(242, 190, 107, 0.35); }
+  .dock-btn[data-nav="home"][aria-current="page"] {
+    color: #fff4e2;
+    background:
+      radial-gradient(120% 95% at 16% 0%, rgba(118, 214, 255, 0.26), transparent 56%),
+      radial-gradient(130% 110% at 90% 104%, rgba(242, 190, 107, 0.34), transparent 62%),
+      linear-gradient(180deg, rgba(62, 66, 76, 0.55), rgba(15, 17, 22, 0.92));
+    border: 1px solid rgba(235, 212, 178, 0.4);
+    box-shadow:
+      0 0 0 1px rgba(242, 190, 107, 0.32),
+      0 0 22px rgba(216, 155, 72, 0.34),
+      -8px -8px 24px -10px rgba(110, 200, 255, 0.5),
+      inset 0 1px 1px rgba(255, 242, 214, 0.35),
+      inset 0 -10px 18px rgba(0, 0, 0, 0.45);
   }
-  .dock-btn[data-nav="search"][aria-current="page"] .dock-ico, .dock-btn[data-nav="files"][aria-current="page"] .dock-ico {
-    border-color: rgba(242, 190, 107, 0.78); box-shadow: var(--shadow-amber-active) !important; color: var(--text-primary);
+  .dock-btn[data-nav="home"]:not([aria-current="page"]) {
+    background: linear-gradient(180deg, rgba(40, 43, 50, 0.5), rgba(14, 16, 20, 0.9));
+    border-color: rgba(235, 212, 178, 0.2);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    color: #c8ccd4;
   }
-  .dock-btn[data-nav="home"], .dock-btn[data-nav="settings"] {
-    background: var(--bg-glass-subtle); border: 1px solid var(--border-neutral);
-    box-shadow: var(--shadow-btn-subtle); border-radius: 22px; flex: none;
+  .dock-btn[data-nav="home"]:not([aria-current="page"])::before { border-color: rgba(235, 212, 178, 0.1); box-shadow: none; }
+  .dock-btn[data-nav="home"]:not([aria-current="page"]) .dock-ico { color: #c8ccd4; filter: none; }
+
+  /* 2 — Search: full circle, convex dark glass with a deep inner shadow */
+  .dock-btn[data-nav="search"] { gap: 6px; }
+  .dock-btn[data-nav="search"] .dock-ico {
+    width: var(--s-sz); height: var(--s-sz); border-radius: 50%;
+    background: radial-gradient(circle at 34% 26%, rgba(176, 184, 196, 0.24), rgba(22, 24, 30, 0.92) 62%) !important;
+    border: 1px solid rgba(235, 212, 178, 0.22);
+    box-shadow:
+      inset 0 3px 8px rgba(0, 0, 0, 0.6),
+      inset 0 -8px 14px rgba(255, 255, 255, 0.04),
+      0 10px 22px rgba(0, 0, 0, 0.5) !important;
+    color: #dfe3ea;
   }
-  .dock-btn[data-nav="home"] { padding: 8px 10px; }
-  .dock-btn[data-nav="home"] .dock-ico { width: 26px; height: 30px; }
-  .dock-btn[data-nav="settings"] { flex-direction: row; gap: 8px; padding: 0 14px; }
-  .dock-btn[data-nav="settings"] .dock-ico { width: 26px; height: 30px; }
-  .dock-btn[data-nav="settings"] .dock-label { font-size: 12px; letter-spacing: 0; white-space: nowrap; }
-  .dock-btn[data-nav="home"][aria-current="page"], .dock-btn[data-nav="settings"][aria-current="page"] {
-    color: var(--text-primary); border-color: rgba(242, 190, 107, 0.78);
-    background: radial-gradient(circle at 50% 0%, rgba(242, 190, 107, 0.22), rgba(22, 20, 23, 0.95));
-    box-shadow: var(--shadow-amber-active);
+  .dock-btn[data-nav="search"] .dock-ico svg { width: calc(var(--s-sz) * 0.42); height: calc(var(--s-sz) * 0.42); }
+
+  /* 3 — Files: squircle tilted like a soft diamond, same size as Search */
+  .dock-btn[data-nav="files"] { gap: 6px; }
+  .dock-btn[data-nav="files"] .dock-ico {
+    position: relative; width: var(--s-sz); height: var(--s-sz);
+    background: none !important; box-shadow: none !important; color: #dfe3ea;
   }
-  main { padding-bottom: calc(118px + env(safe-area-inset-bottom)); }
+  .dock-btn[data-nav="files"] .dock-ico::before {
+    content: ""; position: absolute; inset: 0; z-index: 0; border-radius: 30%;
+    transform: rotate(-7deg);
+    background: radial-gradient(circle at 34% 26%, rgba(170, 178, 190, 0.2), rgba(22, 24, 30, 0.92) 64%);
+    border: 1px solid rgba(235, 212, 178, 0.22);
+    box-shadow:
+      inset 0 2px 6px rgba(0, 0, 0, 0.55),
+      inset 0 -8px 14px rgba(255, 255, 255, 0.04),
+      0 10px 22px rgba(0, 0, 0, 0.5);
+  }
+  .dock-btn[data-nav="files"] .dock-ico svg { position: relative; z-index: 1; width: calc(var(--s-sz) * 0.44); height: calc(var(--s-sz) * 0.44); }
+
+  /* 4 — Settings: low horizontal capsule, matte glass, no amber glow */
+  .dock-btn[data-nav="settings"] {
+    width: var(--t-w); height: var(--t-h); border-radius: 999px; flex-direction: row; gap: 6px; padding: 0 8px;
+    background: linear-gradient(180deg, rgba(58, 62, 70, 0.45), rgba(20, 22, 28, 0.86));
+    border: 1px solid rgba(235, 212, 178, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 18px rgba(0, 0, 0, 0.45);
+    color: #c2c7d0;
+  }
+  .dock-btn[data-nav="settings"] .dock-ico { width: 18px; height: 18px; }
+  .dock-btn[data-nav="settings"] .dock-ico svg { width: 18px; height: 18px; color: #dfe3ea; }
+  .dock-btn[data-nav="settings"] .dock-label { font-size: clamp(10px, 2.8vw, 12.5px); }
+  .dock-btn[data-nav="settings"][aria-current="page"] {
+    color: #f4f5f7; border-color: rgba(235, 212, 178, 0.34);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 18px rgba(0, 0, 0, 0.45);
+  }
+  @media (max-width: 380px) {
+    .dock { gap: 6px; padding: 10px 9px; }
+  }
+
+  /* the amber ring also marks an active Search or Files, on their own shape */
+  .dock-btn[aria-current="page"] { color: var(--text-primary); }
+  .dock-btn[data-nav="search"][aria-current="page"] .dock-ico {
+    border-color: rgba(242, 190, 107, 0.75);
+    box-shadow:
+      0 0 0 1px rgba(242, 190, 107, 0.5),
+      0 0 18px rgba(216, 155, 72, 0.32),
+      inset 0 3px 8px rgba(0, 0, 0, 0.55) !important;
+  }
+  .dock-btn[data-nav="files"][aria-current="page"] .dock-ico::before {
+    border-color: rgba(242, 190, 107, 0.75);
+    box-shadow:
+      0 0 0 1px rgba(242, 190, 107, 0.5),
+      0 0 18px rgba(216, 155, 72, 0.32),
+      inset 0 2px 6px rgba(0, 0, 0, 0.55);
+  }
+  main { padding-bottom: calc(124px + env(safe-area-inset-bottom)); }
 
   /* settings + platform sheet on the same palette */
   .setting-title { color: var(--text-primary); }
@@ -1078,14 +1172,18 @@
     box-shadow: 0 0 60px rgba(216, 155, 72, 0.18); background: var(--bg-panel-elevated);
   }
 
-  /* desktop: the asymmetric dock stands as a rail with the same shapes */
+  /* desktop: the same four shapes stand as a rail */
   @media (min-width: 1024px) {
-    .dock { display: flex; flex-direction: column; width: 92px; padding: 10px; border-radius: 30px; gap: 10px; }
+    .dock { flex-direction: column; width: 100px; padding: 12px 10px; border-radius: 34px; gap: 12px; }
     .dock-btn, .dock-btn[data-nav="home"], .dock-btn[data-nav="settings"] {
-      flex: none; width: 100%; min-height: 0; flex-direction: column; padding: 10px 4px; gap: 5px; border-radius: 22px;
+      width: 100%; height: auto; padding: 10px 4px; border-radius: 22px; flex-direction: column; gap: 5px;
     }
-    .dock-btn[data-nav="search"] .dock-ico, .dock-btn[data-nav="files"] .dock-ico { width: 42px; height: 42px; }
-    .dock-btn[data-nav="settings"] .dock-label { font-size: 10px; }
+    .dock-btn[data-nav="home"] { border-radius: 999px; }
+    .dock-btn[data-nav="home"]::before { inset: -4px; }
+    .dock-btn[data-nav="search"] .dock-ico, .dock-btn[data-nav="files"] .dock-ico { width: 58px; height: 58px; }
+    .dock-btn[data-nav="search"] .dock-ico svg, .dock-btn[data-nav="files"] .dock-ico svg { width: 24px; height: 24px; }
+    .dock-btn[data-nav="settings"] { flex-direction: row; border-radius: 999px; padding: 10px 6px; justify-content: center; }
+    .dock-btn[data-nav="settings"] .dock-label { font-size: 10.5px; }
     main { padding-bottom: 40px; }
   }
 </style>
