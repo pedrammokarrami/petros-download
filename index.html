@@ -1160,6 +1160,8 @@ function applyLanguage() {
   updateSpeedPill(lastTotalSpeed, lastRunningCount);
   const appsIcon = $('#appsBtnIcon');
   if (appsIcon) appsIcon.innerHTML = ICON.download;
+  const appsClose = $('#platformsClose');
+  if (appsClose) appsClose.innerHTML = ICON.cancel;
   syncPlatformLabels();
 }
 
