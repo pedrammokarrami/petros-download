@@ -1449,7 +1449,7 @@
   [role="switch"][aria-checked="true"] { box-shadow: inset 0 0 0 1px rgba(242, 190, 107, 0.68), 0 0 10px rgba(216, 155, 72, 0.15); }
 
   /* the four dock pieces keep their shapes, lose half the halo and gain the same raised edge */
-  .dock-btn[data-nav="home"] {
+  .dock-btn[data-nav="home"], .dock-btn[data-nav="home"][aria-current="page"] {
     box-shadow:
       0 0 0 1px rgba(242, 190, 107, 0.26),
       0 0 11px rgba(216, 155, 72, 0.16),
