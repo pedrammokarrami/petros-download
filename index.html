@@ -1188,6 +1188,205 @@
     main { padding-bottom: 40px; }
   }
 </style>
+<style id="petros-art-cuts">
+  /* ============================================================
+     PETROS-ART — non-flat silhouettes: the section frames carry the
+     reference's stepped/slanted top cut (raised title tab on the inline
+     start, a slope down to the lowered top edge) as a real clipped shape:
+     outer layer = champagne border gradient, inner .panel-bg = smoked glass.
+     --tab-w is written by script from the title's measured width.
+     ============================================================ */
+  .panel--tab {
+    --corner: 22px;
+    --step: 16px;
+    --slope: 46px;
+    --tab-w: 150px;
+    --tab-clip: polygon(
+      0 var(--corner),
+      calc(var(--corner) * 0.034) calc(var(--corner) * 0.741),
+      calc(var(--corner) * 0.134) calc(var(--corner) * 0.5),
+      calc(var(--corner) * 0.293) calc(var(--corner) * 0.293),
+      calc(var(--corner) * 0.5) calc(var(--corner) * 0.134),
+      calc(var(--corner) * 0.741) calc(var(--corner) * 0.034),
+      var(--corner) 0,
+      var(--tab-w) 0,
+      calc(var(--tab-w) + var(--slope)) var(--step),
+      calc(100% - var(--corner)) var(--step),
+      calc(100% - var(--corner) * 0.741) calc(var(--step) + var(--corner) * 0.034),
+      calc(100% - var(--corner) * 0.5) calc(var(--step) + var(--corner) * 0.134),
+      calc(100% - var(--corner) * 0.293) calc(var(--step) + var(--corner) * 0.293),
+      calc(100% - var(--corner) * 0.134) calc(var(--step) + var(--corner) * 0.5),
+      calc(100% - var(--corner) * 0.034) calc(var(--step) + var(--corner) * 0.741),
+      100% calc(var(--step) + var(--corner)),
+      100% calc(100% - var(--corner)),
+      calc(100% - var(--corner) * 0.034) calc(100% - var(--corner) * 0.741),
+      calc(100% - var(--corner) * 0.134) calc(100% - var(--corner) * 0.5),
+      calc(100% - var(--corner) * 0.293) calc(100% - var(--corner) * 0.293),
+      calc(100% - var(--corner) * 0.5) calc(100% - var(--corner) * 0.134),
+      calc(100% - var(--corner) * 0.741) calc(100% - var(--corner) * 0.034),
+      calc(100% - var(--corner)) 100%,
+      var(--corner) 100%,
+      calc(var(--corner) * 0.741) calc(100% - var(--corner) * 0.034),
+      calc(var(--corner) * 0.5) calc(100% - var(--corner) * 0.134),
+      calc(var(--corner) * 0.293) calc(100% - var(--corner) * 0.293),
+      calc(var(--corner) * 0.134) calc(100% - var(--corner) * 0.5),
+      calc(var(--corner) * 0.034) calc(100% - var(--corner) * 0.741),
+      0 calc(100% - var(--corner))
+    );
+  }
+  [dir="rtl"] .panel--tab {
+    --tab-clip: polygon(
+      100% var(--corner),
+      calc(100% - var(--corner) * 0.034) calc(var(--corner) * 0.741),
+      calc(100% - var(--corner) * 0.134) calc(var(--corner) * 0.5),
+      calc(100% - var(--corner) * 0.293) calc(var(--corner) * 0.293),
+      calc(100% - var(--corner) * 0.5) calc(var(--corner) * 0.134),
+      calc(100% - var(--corner) * 0.741) calc(var(--corner) * 0.034),
+      calc(100% - var(--corner)) 0,
+      calc(100% - var(--tab-w)) 0,
+      calc(100% - var(--tab-w) - var(--slope)) var(--step),
+      var(--corner) var(--step),
+      calc(var(--corner) * 0.741) calc(var(--step) + var(--corner) * 0.034),
+      calc(var(--corner) * 0.5) calc(var(--step) + var(--corner) * 0.134),
+      calc(var(--corner) * 0.293) calc(var(--step) + var(--corner) * 0.293),
+      calc(var(--corner) * 0.134) calc(var(--step) + var(--corner) * 0.5),
+      calc(var(--corner) * 0.034) calc(var(--step) + var(--corner) * 0.741),
+      0 calc(var(--step) + var(--corner)),
+      0 calc(100% - var(--corner)),
+      calc(var(--corner) * 0.034) calc(100% - var(--corner) * 0.741),
+      calc(var(--corner) * 0.134) calc(100% - var(--corner) * 0.5),
+      calc(var(--corner) * 0.293) calc(100% - var(--corner) * 0.293),
+      calc(var(--corner) * 0.5) calc(100% - var(--corner) * 0.134),
+      calc(var(--corner) * 0.741) calc(100% - var(--corner) * 0.034),
+      var(--corner) 100%,
+      calc(100% - var(--corner)) 100%,
+      calc(100% - var(--corner) * 0.741) calc(100% - var(--corner) * 0.034),
+      calc(100% - var(--corner) * 0.5) calc(100% - var(--corner) * 0.134),
+      calc(100% - var(--corner) * 0.293) calc(100% - var(--corner) * 0.293),
+      calc(100% - var(--corner) * 0.134) calc(100% - var(--corner) * 0.5),
+      calc(100% - var(--corner) * 0.034) calc(100% - var(--corner) * 0.741),
+      100% calc(100% - var(--corner))
+    );
+  }
+  .panel--tab {
+    position: relative; padding: 14px;
+    border: 0; border-radius: 0;
+    background: linear-gradient(160deg, rgba(255, 236, 198, 0.55), rgba(235, 212, 178, 0.3) 22%, rgba(140, 122, 94, 0.34) 48%, rgba(60, 62, 74, 0.85) 82%, rgba(40, 42, 50, 0.9));
+    box-shadow: none;
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    overflow: hidden;
+    clip-path: var(--tab-clip); -webkit-clip-path: var(--tab-clip);
+  }
+  .panel--tab .panel-bg {
+    position: absolute; inset: 1px; z-index: 0; pointer-events: none; display: block;
+    clip-path: var(--tab-clip); -webkit-clip-path: var(--tab-clip);
+    background:
+      radial-gradient(110% 70% at 12% -6%, rgba(255, 190, 110, 0.1), transparent 56%),
+      linear-gradient(180deg, rgba(25, 26, 31, 0.96), rgba(14, 15, 19, 0.97));
+  }
+  .panel--tab.glass::before, .panel--tab.glass.enter::after { content: none; }
+  .panel--tab > *:not(.panel-bg) { position: relative; z-index: 1; }
+  .panel--tab .panel-head {
+    margin: 0; padding: 0; min-height: 0; align-items: flex-end; gap: 8px;
+  }
+  .panel--tab .panel-head::after {
+    content: ""; position: absolute; inset-inline-end: 2px; top: 3px; width: 96px; height: 7px; pointer-events: none;
+    background:
+      linear-gradient(90deg, transparent, rgba(235, 212, 178, 0.4)) top / 100% 1px no-repeat,
+      linear-gradient(90deg, transparent, rgba(235, 212, 178, 0.22)) bottom / 64% 1px no-repeat;
+    opacity: 0.8;
+  }
+  .panel--tab .panel-head h2 {
+    clip-path: none;
+    margin: -14px 0 12px -14px; padding: 10px 22px 12px 20px;
+    background: linear-gradient(130deg, rgba(48, 44, 37, 0.9), rgba(26, 28, 34, 0.25) 74%);
+    font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: #f7f4ee; text-shadow: none;
+  }
+  [dir="rtl"] .panel--tab .panel-head h2 {
+    margin: -14px -14px 12px 0; padding: 10px 20px 12px 22px;
+    background: linear-gradient(230deg, rgba(48, 44, 37, 0.9), rgba(26, 28, 34, 0.25) 74%);
+  }
+  .panel--tab .panel-head .group-count {
+    margin: 0 0 14px; margin-inline-end: 4px; font-size: 18px; font-weight: 700;
+    color: #f2be6b; text-shadow: 0 0 14px rgba(216, 155, 72, 0.45);
+  }
+  .panel--tab .chips { padding: 0 0 12px; }
+  .panel--tab .panel-body { background: rgba(255, 255, 255, 0.022); }
+  .panel--tab .row-card { border-radius: 20px; }
+
+  /* the ambient drop shadow lives on an unclipped wrapper, since a clip-path
+     on the same element would cut the shadow away with the shape */
+  .panel-cut {
+    position: relative;
+    filter: drop-shadow(0 16px 20px rgba(0, 0, 0, 0.55)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+  }
+
+  /* the search results frame: same layered border + glass, chamfered on
+     opposite corners instead of carrying a title tab */
+  .panel--plain {
+    --chamfer: 26px;
+    position: relative; padding: 14px; border: 0; border-radius: 0;
+    background: linear-gradient(160deg, rgba(255, 236, 198, 0.55), rgba(235, 212, 178, 0.3) 22%, rgba(140, 122, 94, 0.34) 48%, rgba(60, 62, 74, 0.85) 82%, rgba(40, 42, 50, 0.9));
+    box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+    overflow: hidden;
+    clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, var(--chamfer) 100%, 0 calc(100% - var(--chamfer)));
+    -webkit-clip-path: polygon(0 0, calc(100% - var(--chamfer)) 0, 100% var(--chamfer), 100% 100%, var(--chamfer) 100%, 0 calc(100% - var(--chamfer)));
+  }
+  .panel--plain .panel-bg {
+    position: absolute; inset: 1px; z-index: 0; pointer-events: none; display: block;
+    background:
+      radial-gradient(110% 70% at 12% -6%, rgba(255, 190, 110, 0.1), transparent 56%),
+      linear-gradient(180deg, rgba(25, 26, 31, 0.96), rgba(14, 15, 19, 0.97));
+  }
+  .panel--plain.glass::before, .panel--plain.glass.enter::after { content: none; }
+  .panel--plain > *:not(.panel-bg) { position: relative; z-index: 1; }
+  .panel--plain .panel-body { margin: 0; background: rgba(255, 255, 255, 0.022); }
+
+  /* the entrance keeps our shape's outline crisp while it fades in */
+  .panel--tab.enter { animation-name: enterPanel; filter: none; }
+  @keyframes enterPanel {
+    from { opacity: 0; transform: var(--from, translate3d(0, 16px, 0)); filter: blur(4px); }
+    to { opacity: 1; transform: none; filter: blur(0); }
+  }
+  body.reduce-motion .panel--tab.enter { animation: fadeIn 200ms ease var(--d, 0ms) both; }
+
+  /* active filter chip: icy-cyan to warm-amber dual edge, as in the reference */
+  .chip[aria-selected="true"] {
+    color: #fbf6ec;
+    border: 1px solid transparent;
+    background: linear-gradient(180deg, rgba(60, 54, 44, 0.82), rgba(22, 21, 22, 0.94)) padding-box,
+                linear-gradient(135deg, #9fe9ff 0%, #ffe2b0 46%, #f2be6b 72%, #c98a3a 100%) border-box;
+    box-shadow:
+      0 0 0 1px rgba(255, 190, 110, 0.28),
+      0 0 22px rgba(216, 155, 72, 0.34),
+      -6px -6px 16px -8px rgba(120, 210, 255, 0.55),
+      inset 0 1px 0 rgba(255, 244, 220, 0.3);
+  }
+
+  /* header accents from the reference: amber speed pill, double-framed apps pill, cool orb */
+  .speed-pill {
+    border-color: rgba(235, 212, 178, 0.4);
+    box-shadow: 0 0 20px rgba(216, 155, 72, 0.16), 0 8px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    color: #f0d9ae;
+  }
+  .speed-pill.live { box-shadow: 0 0 24px rgba(216, 155, 72, 0.36), 0 8px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 246, 226, 0.28); }
+  .brand-mark { box-shadow: 0 0 20px rgba(118, 210, 255, 0.45), 0 0 0 4px rgba(120, 200, 255, 0.12), inset 0 0 8px rgba(255, 255, 255, 0.55); }
+  .apps-trigger {
+    outline: 1px solid rgba(235, 212, 178, 0.14); outline-offset: 5px;
+    border-color: rgba(235, 212, 178, 0.32);
+    box-shadow: 0 12px 24px rgba(216, 155, 72, 0.16), 0 8px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+  .apps-trigger::before { opacity: 0.85; background: radial-gradient(closest-side, rgba(216, 155, 72, 0.22), transparent 74%); }
+  .add-btn {
+    background:
+      radial-gradient(120% 110% at 10% 0%, rgba(118, 214, 255, 0.16), transparent 52%),
+      linear-gradient(180deg, rgba(46, 38, 27, 0.94), rgba(18, 17, 20, 0.97));
+  }
+  .add-btn::before { background: radial-gradient(closest-side, rgba(216, 155, 72, 0.28), transparent 74%); }
+
+  /* dock buttons keep their own widths (no flex growth) */
+  .dock-btn[data-nav="home"], .dock-btn[data-nav="settings"] { flex: none; }
+</style>
 </head>
 <body>
 <canvas id="void" aria-hidden="true"></canvas>
@@ -1230,7 +1429,9 @@
       </div>
 
       <div class="home-grid">
-        <section class="panel glass enter" aria-labelledby="activeTitle" style="--from: translate3d(0,18px,0); --d: 240ms">
+        <div class="panel-cut">
+        <section class="panel panel--tab glass enter" aria-labelledby="activeTitle" style="--from: translate3d(0,18px,0); --d: 240ms">
+          <span class="panel-bg" aria-hidden="true"></span>
           <header class="panel-head">
             <h2 id="activeTitle" data-i18n="activeDownloads"></h2>
             <span class="group-count" id="activeCount">0</span>
@@ -1248,8 +1449,11 @@
             </div>
           </div>
         </section>
+        </div>
 
-        <section class="panel glass enter" aria-labelledby="filesTitle" style="--from: translate3d(0,22px,0); --d: 300ms">
+        <div class="panel-cut">
+        <section class="panel panel--tab glass enter" aria-labelledby="filesTitle" style="--from: translate3d(0,22px,0); --d: 300ms">
+          <span class="panel-bg" aria-hidden="true"></span>
           <header class="panel-head">
             <h2 id="filesTitle" data-i18n="fileManager"></h2>
             <span class="group-count" id="filesCount">0</span>
@@ -1261,6 +1465,7 @@
             <span class="drop-orn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6c3.2 4.2 5.4 7 5.4 10a5.4 5.4 0 0 1-10.8 0c0-3 2.2-5.8 5.4-10z"/></svg></span>
           </div>
         </section>
+        </div>
       </div>
     </section>
 
@@ -1271,17 +1476,22 @@
           <input id="searchInput" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="searchPlaceholder" />
         </div>
       </form>
-      <div class="panel glass enter" style="--from: translate3d(0,18px,0); --d: 70ms; margin-top:16px">
+      <div class="panel-cut" style="margin-top:16px">
+      <div class="panel panel--plain glass enter" style="--from: translate3d(0,18px,0); --d: 70ms">
+        <span class="panel-bg" aria-hidden="true"></span>
         <div class="panel-body">
           <div class="rows" id="searchRows"></div>
           <p class="empty" id="searchEmpty" data-i18n="emptySearch"></p>
         </div>
       </div>
+      </div>
     </section>
 
     <!-- ----------------------------------------------------------- Files -->
     <section class="view" data-view="files" hidden aria-label="File Manager">
-      <div class="panel glass enter" style="--from: translate3d(0,18px,0); --d: 0ms">
+      <div class="panel-cut">
+      <div class="panel panel--tab glass enter" style="--from: translate3d(0,18px,0); --d: 0ms">
+        <span class="panel-bg" aria-hidden="true"></span>
         <header class="panel-head">
           <h2 data-i18n="fileManager"></h2>
           <span class="group-count" id="filesCountFull">0</span>
@@ -1292,6 +1502,7 @@
           <p class="empty" id="filesEmptyFull" data-i18n="emptyFiles"></p>
           <span class="drop-orn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6c3.2 4.2 5.4 7 5.4 10a5.4 5.4 0 0 1-10.8 0c0-3 2.2-5.8 5.4-10z"/></svg></span>
         </div>
+      </div>
       </div>
     </section>
 
@@ -1937,6 +2148,7 @@ function applyLanguage() {
   const appsClose = $('#platformsClose');
   if (appsClose) appsClose.innerHTML = ICON.cancel;
   syncPlatformLabels();
+  syncPanelTabs();
 }
 
 /* ------------------------------------------------------------------ chips */
@@ -2858,6 +3070,17 @@ function loop(now) {
 }
 
 /* ------------------------------------------------------------------- views */
+/* the stepped tab cut is sized to the title it carries: --tab-w = title width */
+function syncPanelTabs() {
+  for (const panel of $$('.panel--tab')) {
+    const title = panel.querySelector('.panel-head h2');
+    if (!title) continue;
+    const width = title.getBoundingClientRect().width;
+    if (width < 10) continue;
+    panel.style.setProperty('--tab-w', (Math.ceil(width) + 6) + 'px');
+  }
+}
+
 function switchView(view) {
   if (state.view === view) return;
   state.view = view;
@@ -2879,6 +3102,7 @@ function switchView(view) {
   if (view === 'search') setTimeout(() => $('#searchInput').focus(), 60);
   if (view === 'files' || view === 'settings') renderFileLists();
   if (view === 'settings') renderSettings();
+  requestAnimationFrame(syncPanelTabs);
 }
 
 /* ------------------------------------------------------------------ events */
@@ -3193,7 +3417,13 @@ function applySettings() {
 
 async function init() {
   resizeVoid();
-  window.addEventListener('resize', debounce(() => { resizeVoid(); }, 180));
+  window.addEventListener('resize', debounce(() => { resizeVoid(); syncPanelTabs(); }, 180));
+  if ('ResizeObserver' in window) {
+    const tabObserver = new ResizeObserver(() => syncPanelTabs());
+    for (const title of $$('.panel--tab .panel-head h2')) tabObserver.observe(title);
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(syncPanelTabs);
+  syncPanelTabs();
   await loadFilesFromDb();
   applySettings();
   renderChips();
