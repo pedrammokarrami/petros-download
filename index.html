@@ -660,7 +660,8 @@
   .wave-box { background: linear-gradient(180deg, rgba(18, 17, 15, 0.72), rgba(5, 5, 6, 0.86)); box-shadow: inset 0 0 0 1px rgba(236, 217, 176, 0.1), inset 0 10px 22px rgba(0, 0, 0, 0.55), 0 0 20px -8px var(--c-glow); }
 
   /* ---------------------------------------------------------------- chips */
-  .chip { min-height: 42px; padding: 9px 16px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #d8c9ad; }
+  .chip { min-height: 40px; padding: 8px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: #d8c9ad; }
+  .chips { gap: 6px; }
   .chip[aria-selected="true"] {
     color: #fff7e8;
     background: linear-gradient(180deg, var(--fx-fill-hi-warm), var(--fx-fill-lo-warm)) padding-box, var(--fx-active-edge) border-box;
@@ -733,12 +734,14 @@
   }
   .dock-btn[data-nav="home"][aria-current="page"] .dock-ico { background: none; box-shadow: none; color: #ffe2b6; }
   .dock-btn[data-nav="settings"] {
-    flex: 1.2; grid-auto-flow: column; align-items: center; gap: 8px; padding: 7px 8px;
+    flex: 1.55; grid-auto-flow: column; align-items: center; gap: 6px; padding: 7px 9px;
     border-radius: 999px; border: 1px solid transparent;
     background: linear-gradient(180deg, var(--fx-fill-hi), var(--fx-fill-lo)) padding-box, var(--fx-edge) border-box;
     box-shadow: var(--fx-shadow);
   }
-  .dock-btn[data-nav="settings"] .dock-ico { width: 40px; height: 40px; border: 0; background: none; box-shadow: none; }
+  .dock-btn[data-nav="settings"] .dock-label { white-space: nowrap; font-size: 9.5px; letter-spacing: 0; }
+  .dock-btn[data-nav="settings"] .dock-ico { width: 34px; height: 34px; border: 0; background: none; box-shadow: none; }
+  .dock-btn[data-nav="home"] { flex: 1.65; }
   .dock-btn[data-nav="settings"][aria-current="page"] {
     background: linear-gradient(180deg, var(--fx-fill-hi-warm), var(--fx-fill-lo-warm)) padding-box, var(--fx-active-edge) border-box;
     box-shadow: var(--fx-active-glow);
