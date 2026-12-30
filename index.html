@@ -2,89 +2,1267 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>دانلود منیجر</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#03050a" />
+<meta name="color-scheme" content="dark" />
+<title>دانلود منیجر — aipetros-download</title>
 <style>
-  :root { color-scheme: dark; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Vazirmatn", "Segoe UI", Tahoma, sans-serif; }
+  :root {
+    color-scheme: dark;
+    --void: #03050a;
+    --ink: #e9f2ff;
+    --muted: #8ba3c7;
+    --faint: rgba(139, 163, 199, 0.55);
+    --cyan: #39e4ff;
+    --amber: #ffb45a;
+    --emerald: #3ff0b8;
+    --coral: #ff6f6f;
+    --glass-top: rgba(26, 42, 70, 0.55);
+    --glass-bot: rgba(7, 12, 22, 0.74);
+    --stroke: rgba(130, 180, 255, 0.16);
+    --scroll: rgba(120, 180, 255, 0.2);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Tahoma, "Vazirmatn", sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; background: radial-gradient(1000px 500px at 80% -10%, #1c2f4f 0%, #0a0f18 55%, #05070b 100%); color: #e8eefc; padding-bottom: 120px; }
-  .wrap { max-width: 760px; margin: 0 auto; padding: 28px 16px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  .sub { font-size: 12px; color: #8ea3c8; margin: 0 0 18px; }
-  form { display: flex; gap: 8px; }
-  input[type=url] { flex: 1; min-width: 0; direction: ltr; text-align: left; font: inherit; font-size: 14px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: #e8eefc; }
-  input[type=url]:focus { outline: 2px solid #3f8cff; outline-offset: 1px; }
-  button { font: inherit; font-size: 13px; padding: 10px 16px; border-radius: 12px; border: 1px solid rgba(110,170,255,0.35); background: linear-gradient(180deg, #2f6fe0, #2456b8); color: #fff; cursor: pointer; }
-  button.ghost { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.14); color: #cfe0ff; }
-  button:disabled { opacity: 0.45; cursor: default; }
-  .hint { font-size: 11px; color: #7f92b3; margin: 10px 0 0; line-height: 1.6; }
-  .list { margin-top: 22px; display: grid; gap: 10px; }
-  .card { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.09); border-radius: 16px; padding: 12px 14px; backdrop-filter: blur(18px); }
-  .row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
-  .name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: left; }
-  .row > button { flex: none; }
-  .meta { font-size: 11px; color: #8ea3c8; direction: ltr; text-align: left; }
-  .bar { height: 8px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin: 8px 0; }
-  .bar > span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #3f8cff, #7f5bff); transition: width 0.2s linear; }
-  .bar.done > span { background: linear-gradient(90deg, #35c48a, #2aa6c9); }
-  .bar.failed > span { background: #c0392b; }
-  .err { font-size: 11px; color: #ff9a8a; direction: ltr; text-align: left; }
-  .dock { position: fixed; inset: auto 0 0 0; background: rgba(8,12,20,0.82); border-top: 1px solid rgba(255,255,255,0.1); backdrop-filter: blur(22px); padding: 12px 16px; }
-  .dock-inner { max-width: 760px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
-  .dock-inner .bar { flex: 1; margin: 0; }
-  .dock-text { font-size: 12px; color: #bcd0f2; white-space: nowrap; }
+  html { background: var(--void); }
+  body {
+    margin: 0;
+    min-height: 100svh;
+    background: var(--void);
+    color: var(--ink);
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  #void { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; pointer-events: none; }
+  .app { position: relative; z-index: 1; min-height: 100svh; }
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  button { font: inherit; color: inherit; }
+  button:focus-visible, input:focus-visible, [role="switch"]:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  svg { display: block; }
+  [hidden] { display: none !important; }
+
+  /* ---------------------------------------------------------------- header */
+  .topbar {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: calc(14px + env(safe-area-inset-top)) 16px 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-mark {
+    position: relative;
+    width: 26px; height: 26px; flex: none; border-radius: 50%;
+    background: radial-gradient(circle at 34% 30%, #eafcff 0%, #6fe4ff 26%, #2a8dff 58%, #0c2a5e 100%);
+    box-shadow: 0 0 18px rgba(57, 228, 255, 0.55), inset 0 0 8px rgba(255, 255, 255, 0.55);
+  }
+  .brand-mark::after {
+    content: "";
+    position: absolute; inset: -7px; border-radius: 50%;
+    border: 1px solid rgba(57, 228, 255, 0.28);
+    box-shadow: 0 0 12px rgba(57, 228, 255, 0.25) inset;
+  }
+  .brand-name {
+    margin: 0; font-size: clamp(15px, 4.4vw, 19px); font-weight: 700;
+    letter-spacing: 0.03em; direction: ltr; text-align: start; white-space: nowrap;
+    text-shadow: 0 0 22px rgba(57, 228, 255, 0.35);
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .brand-sub { margin: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .speed-pill {
+    display: inline-flex; align-items: center; gap: 8px; flex: none;
+    min-height: 36px; padding: 6px 13px; border-radius: 999px;
+    background: linear-gradient(180deg, rgba(20, 34, 58, 0.7), rgba(6, 11, 21, 0.85));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 18px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--stroke);
+    font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; direction: ltr;
+    color: var(--muted); transition: color 240ms ease, box-shadow 240ms ease;
+  }
+  .speed-pill.live { color: #d8fbff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 0 22px rgba(57, 228, 255, 0.32), 0 0 0 1px rgba(57, 228, 255, 0.42); }
+  .speed-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(139, 163, 199, 0.5); }
+  .speed-pill.live .speed-dot { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.82); } }
+
+  /* ------------------------------------------------------------------ main */
+  main { max-width: 760px; margin: 0 auto; padding: 6px 16px calc(104px + env(safe-area-inset-bottom)); }
+  .view { display: block; }
+
+  /* ------------------------------------------------------ glass + entrance */
+  .glass {
+    position: relative;
+    border-radius: 22px;
+    background: linear-gradient(180deg, var(--glass-top), var(--glass-bot));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.16),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.55),
+      0 16px 40px rgba(0, 0, 0, 0.55),
+      0 0 0 1px var(--stroke);
+    overflow: hidden;
+  }
+  .glass::before {
+    content: ""; position: absolute; inset-inline: 10%; top: 0; height: 1px; pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgba(170, 226, 255, 0.6), transparent);
+  }
+  .glass.enter::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(105deg, transparent 34%, rgba(190, 235, 255, 0.14) 47%, rgba(190, 235, 255, 0.3) 50%, rgba(190, 235, 255, 0.14) 53%, transparent 66%);
+    transform: translateX(-130%);
+    animation: sheen 900ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--d, 0ms) both;
+  }
+  @keyframes sheen { to { transform: translateX(130%); } }
+  .enter { animation: enter 640ms cubic-bezier(0.2, 0.85, 0.25, 1) var(--d, 0ms) both; }
+  @keyframes enter {
+    from { opacity: 0; transform: var(--from, translate3d(0, 26px, 0)) scale(0.98); filter: blur(6px); }
+    to { opacity: 1; transform: none; filter: none; }
+  }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  body.reduce-motion .enter { animation: fadeIn 200ms ease var(--d, 0ms) both; }
+  body.reduce-motion .glass.enter::after { animation: none; opacity: 0; }
+
+  /* ------------------------------------------------------------ command bar */
+  .command { margin-block-start: 14px; }
+  .frame {
+    display: flex; align-items: center; gap: 6px; padding: 5px; border-radius: 20px;
+    transition: box-shadow 220ms ease;
+  }
+  .frame:focus-within { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(57, 228, 255, 0.55), 0 0 26px rgba(57, 228, 255, 0.25); }
+  #url {
+    flex: 1; min-width: 0; min-height: 46px; padding: 10px 14px;
+    background: transparent; border: 0; color: var(--ink); font: inherit; font-size: 14px;
+    direction: ltr; text-align: start; letter-spacing: 0.01em;
+  }
+  #url::placeholder { color: var(--faint); }
+  #url:focus { outline: none; }
+  .icon-btn {
+    flex: none; width: 44px; height: 44px; border-radius: 15px; border: 0; cursor: pointer;
+    display: grid; place-items: center; color: #bfe6ff;
+    background: radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.16), rgba(12, 20, 34, 0.8) 62%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(130, 180, 255, 0.22);
+    transition: box-shadow 200ms ease, color 200ms ease, transform 160ms ease;
+  }
+  .icon-btn:hover, .icon-btn:active { color: #eaffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 20px rgba(57, 228, 255, 0.35), 0 0 0 1px rgba(57, 228, 255, 0.5); }
+  .icon-btn:active { transform: scale(0.95); }
+  .add-wrap { display: flex; justify-content: center; margin-block: 16px 6px; }
+  .add-btn {
+    position: relative; display: inline-flex; align-items: center; gap: 10px;
+    min-height: 48px; padding: 12px 28px; border-radius: 999px; cursor: pointer;
+    color: #e6fbff; font-size: 14px; font-weight: 650; letter-spacing: 0.02em;
+    border: 1px solid rgba(120, 205, 255, 0.6);
+    background: linear-gradient(180deg, rgba(68, 155, 255, 0.4), rgba(18, 55, 135, 0.55));
+    box-shadow: 0 0 30px rgba(57, 228, 255, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -8px 18px rgba(0, 20, 60, 0.55);
+    text-shadow: 0 0 14px rgba(150, 235, 255, 0.8);
+    transition: box-shadow 220ms ease, transform 160ms ease, filter 220ms ease;
+  }
+  .add-btn::before {
+    content: ""; position: absolute; inset: -14px -22px; border-radius: 999px; z-index: -1; pointer-events: none;
+    background: radial-gradient(closest-side, rgba(57, 228, 255, 0.3), transparent 72%);
+    filter: blur(6px);
+  }
+  .add-btn:hover { filter: brightness(1.12); box-shadow: 0 0 44px rgba(57, 228, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -8px 18px rgba(0, 20, 60, 0.55); }
+  .add-btn:active { transform: translateY(1px) scale(0.985); }
+  .add-btn svg { width: 18px; height: 18px; }
+
+  /* ---------------------------------------------------------------- groups */
+  .group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-block: 22px 10px; }
+  .group-head h2 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: 0.01em; color: #cfe4ff; text-shadow: 0 0 18px rgba(120, 200, 255, 0.28); }
+  .group-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; direction: ltr; }
+  .rows { display: grid; gap: 12px; }
+  .empty {
+    margin: 4px 0 0; padding: 20px 16px; text-align: center; font-size: 12px; color: var(--faint);
+    border-radius: 20px; border: 1px dashed rgba(120, 180, 255, 0.16);
+  }
+
+  /* ------------------------------------------------------------ row cards */
+  .row-card { --c: var(--cyan); --c-soft: rgba(57, 228, 255, 0.22); --c-glow: rgba(57, 228, 255, 0.4); padding: 14px; display: grid; gap: 11px; }
+  .row-card[data-state="active"] { --c: var(--cyan); --c-soft: rgba(57, 228, 255, 0.22); --c-glow: rgba(57, 228, 255, 0.42); }
+  .row-card[data-state="paused"] { --c: var(--amber); --c-soft: rgba(255, 180, 90, 0.22); --c-glow: rgba(255, 180, 90, 0.36); }
+  .row-card[data-state="failed"] { --c: var(--coral); --c-soft: rgba(255, 111, 111, 0.2); --c-glow: rgba(255, 111, 111, 0.32); }
+  .file-card { --c: var(--emerald); --c-soft: rgba(63, 240, 184, 0.2); --c-glow: rgba(63, 240, 184, 0.32); }
+  .row-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.55), 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--stroke), 0 0 24px -6px var(--c-glow); }
+  .row-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.55), 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px color-mix(in srgb, var(--c) 26%, transparent), 0 0 24px -6px var(--c-glow); }
+  .row-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .row-id { min-width: 0; display: grid; gap: 4px; }
+  .row-name { font-size: 13.5px; font-weight: 650; letter-spacing: 0.01em; direction: ltr; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e6f1ff; }
+  .row-sub { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .row-sub span { direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
+  .row-sub .sub-size { color: #a9c4e6; }
+  .row-pct { flex: none; font-size: 16px; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--c); text-shadow: 0 0 16px var(--c-glow); direction: ltr; }
+
+  .wave-box {
+    position: relative; height: 48px; border-radius: 15px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(10, 18, 32, 0.72), rgba(3, 6, 12, 0.82));
+    box-shadow: inset 0 0 0 1px rgba(120, 170, 255, 0.12), inset 0 10px 22px rgba(0, 0, 0, 0.55), 0 0 20px -8px var(--c-glow);
+  }
+  .wave-box.small { height: 34px; }
+  .wave-fill {
+    position: absolute; inset-block: 0; inset-inline-start: 0; width: 0; pointer-events: none;
+    background: linear-gradient(90deg, var(--c-soft), transparent 92%);
+    box-shadow: inset -1px 0 12px -2px var(--c-glow);
+    transition: width 0.25s linear;
+  }
+  .row-wave { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .row-actions { display: flex; align-items: center; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  .orb-btn {
+    width: 44px; height: 44px; flex: none; border-radius: 50%; border: 0; cursor: pointer;
+    display: grid; place-items: center; color: var(--c);
+    background: radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.16), rgba(10, 17, 30, 0.85) 62%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px rgba(0, 0, 0, 0.5), 0 0 0 1px color-mix(in srgb, var(--c) 34%, transparent);
+    transition: box-shadow 200ms ease, transform 160ms ease, color 200ms ease;
+  }
+  .orb-btn svg { width: 19px; height: 19px; }
+  .orb-btn:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 0 22px var(--c-glow), 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent); }
+  .orb-btn:active { transform: scale(0.94); }
+  .orb-btn:disabled { opacity: 0.4; cursor: default; }
+  .orb-btn.danger { color: var(--coral); --c: var(--coral); }
+  .orb-btn.danger:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 22px rgba(255, 111, 111, 0.5), 0 0 0 1px rgba(255, 111, 111, 0.7); }
+  .row-error { margin: 0; font-size: 11.5px; color: var(--coral); direction: ltr; text-align: start; word-break: break-word; }
+  .file-badge {
+    flex: none; padding: 4px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.03em;
+    color: var(--emerald); background: rgba(63, 240, 184, 0.1); box-shadow: 0 0 0 1px rgba(63, 240, 184, 0.28), 0 0 16px -6px rgba(63, 240, 184, 0.5);
+  }
+
+  /* ----------------------------------------------------------------- chips */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 12px; }
+  .chip {
+    min-height: 40px; padding: 8px 15px; border-radius: 999px; cursor: pointer; font-size: 12px; font-weight: 550;
+    color: #b7d6f5; background: rgba(22, 38, 64, 0.55); border: 1px solid rgba(120, 175, 255, 0.18);
+    transition: box-shadow 200ms ease, color 200ms ease, background 200ms ease;
+  }
+  .chip:hover { color: #e6f6ff; box-shadow: 0 0 18px rgba(57, 228, 255, 0.22); }
+  .chip[aria-selected="true"] {
+    color: #eaffff; background: linear-gradient(180deg, rgba(57, 228, 255, 0.22), rgba(57, 228, 255, 0.06));
+    border-color: rgba(57, 228, 255, 0.55); box-shadow: 0 0 22px rgba(57, 228, 255, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  }
+
+  /* ------------------------------------------------------------ search view */
+  .search-frame { margin-block-start: 14px; }
+  #searchInput {
+    flex: 1; min-width: 0; min-height: 46px; padding: 10px 14px; background: transparent; border: 0;
+    color: var(--ink); font: inherit; font-size: 14px;
+  }
+  #searchInput:focus { outline: none; }
+  #searchInput::placeholder { color: var(--faint); }
+
+  /* ---------------------------------------------------------- settings view */
+  .setting { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; }
+  .setting + .setting { border-block-start: 1px solid rgba(120, 170, 255, 0.1); }
+  .setting-text { min-width: 0; }
+  .setting-title { margin: 0; font-size: 13px; font-weight: 600; color: #dcecff; }
+  .setting-desc { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); }
+  .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(10, 18, 32, 0.7); box-shadow: inset 0 0 0 1px rgba(120, 170, 255, 0.16); }
+  .seg button { min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; }
+  .seg button[aria-pressed="true"] { color: #eaffff; background: linear-gradient(180deg, rgba(57, 228, 255, 0.25), rgba(57, 228, 255, 0.08)); box-shadow: 0 0 16px rgba(57, 228, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+  [role="switch"] {
+    position: relative; flex: none; width: 52px; height: 30px; border-radius: 999px; border: 0; cursor: pointer;
+    background: rgba(14, 24, 42, 0.9); box-shadow: inset 0 0 0 1px rgba(120, 170, 255, 0.24), inset 0 4px 10px rgba(0, 0, 0, 0.5);
+    transition: background 220ms ease, box-shadow 220ms ease;
+  }
+  [role="switch"]::after {
+    content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 24px; height: 24px; border-radius: 50%;
+    background: radial-gradient(circle at 34% 30%, #eafcff, #7fd4ff 55%, #2b7fd8 100%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+    transition: transform 220ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  }
+  [role="switch"][aria-checked="true"] { background: linear-gradient(180deg, rgba(57, 228, 255, 0.34), rgba(30, 110, 200, 0.4)); box-shadow: inset 0 0 0 1px rgba(57, 228, 255, 0.6), 0 0 20px rgba(57, 228, 255, 0.32); }
+  [role="switch"][aria-checked="true"]::after { transform: translateX(22px); }
+  [dir="rtl"] [role="switch"][aria-checked="true"]::after { transform: translateX(-22px); }
+  .danger-btn {
+    min-height: 44px; padding: 10px 18px; border-radius: 14px; cursor: pointer; font-size: 12.5px; font-weight: 600;
+    color: var(--coral); background: rgba(255, 111, 111, 0.08); border: 1px solid rgba(255, 111, 111, 0.3);
+    transition: box-shadow 200ms ease;
+  }
+  .danger-btn:hover { box-shadow: 0 0 22px rgba(255, 111, 111, 0.35); }
+  .setting-block { padding: 14px 16px; display: grid; gap: 10px; }
+  .storage-info { font-size: 11.5px; color: var(--muted); direction: ltr; text-align: start; font-variant-numeric: tabular-nums; }
+
+  /* ------------------------------------------------------------------ dock */
+  .dock {
+    position: fixed; z-index: 5;
+    inset-inline: 12px; inset-block-end: max(12px, env(safe-area-inset-bottom));
+    max-width: 440px; margin-inline: auto; padding: 7px;
+    display: flex; gap: 6px; border-radius: 26px;
+    background: linear-gradient(180deg, rgba(16, 27, 46, 0.78), rgba(4, 8, 16, 0.9));
+    backdrop-filter: blur(20px) saturate(130%);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px rgba(120, 170, 255, 0.16);
+  }
+  .dock-btn {
+    flex: 1; min-height: 54px; border-radius: 19px; border: 0; background: transparent; cursor: pointer;
+    display: grid; place-items: center; gap: 2px; color: #91aacd; font-size: 10px; letter-spacing: 0.01em;
+    transition: color 200ms ease, background 200ms ease, box-shadow 200ms ease;
+  }
+  .dock-btn svg { width: 21px; height: 21px; }
+  .dock-btn[aria-current="page"] {
+    color: #eaffff;
+    background: linear-gradient(180deg, rgba(57, 228, 255, 0.18), rgba(57, 228, 255, 0.04));
+    box-shadow: inset 0 0 0 1px rgba(57, 228, 255, 0.4), 0 0 24px -4px rgba(57, 228, 255, 0.5);
+  }
+
+  /* ------------------------------------------------------------- drop zone */
+  .dropzone {
+    position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px;
+    background: rgba(3, 6, 12, 0.78); backdrop-filter: blur(10px);
+  }
+  .dropzone-inner {
+    width: min(100%, 420px); padding: 34px 24px; border-radius: 26px; text-align: center;
+    border: 1.5px dashed rgba(57, 228, 255, 0.5);
+    box-shadow: 0 0 60px rgba(57, 228, 255, 0.22), inset 0 0 40px rgba(57, 228, 255, 0.08);
+    font-size: 13px; color: #d3f2ff;
+  }
+
+  /* ---------------------------------------------------------- responsive */
+  @media (min-width: 560px) {
+    .row-card { grid-template-columns: 1fr auto; align-items: center; }
+    .row-card .row-top { grid-column: 1; }
+    .row-card .wave-box { grid-column: 1 / -1; }
+    .row-card .row-actions { grid-column: 2; grid-row: 1; justify-content: flex-end; }
+    .row-card .row-error { grid-column: 1 / -1; }
+    .row-card.file-card .row-top { grid-column: 1; }
+  }
+  @media (min-width: 768px) {
+    main { max-width: 840px; padding-inline: 24px; }
+    .topbar { padding-inline: 24px; }
+  }
+  @media (min-width: 1024px) {
+    .dock {
+      inset-inline: auto; inset-inline-start: 18px; inset-block-end: auto; top: 50%;
+      transform: translateY(-50%); width: 78px; max-width: none; margin: 0; padding: 9px;
+      flex-direction: column; gap: 8px;
+    }
+    .dock-btn { min-height: 62px; }
+    main { max-width: none; margin-inline-start: 116px; margin-inline-end: 28px; padding-bottom: 40px; }
+    .topbar { max-width: none; padding-inline-start: 116px; padding-inline-end: 28px; }
+  }
+  @media (min-width: 1280px) {
+    .home-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 28px; align-items: start; }
+    .home-grid > aside { grid-column: 1 / -1; }
+  }
+  @media (min-width: 1700px) {
+    main, .topbar { max-width: 1560px; margin-inline: auto; padding-inline-start: 132px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .enter { animation: fadeIn 220ms ease var(--d, 0ms) both; }
+    .glass.enter::after { animation: none; opacity: 0; }
+    .speed-pill.live .speed-dot { animation: none; }
+  }
+  body.low-power #void { opacity: 0.6; }
+  body.low-power .glass { backdrop-filter: none; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>دانلود منیجر</h1>
-  <p class="sub">لینک فایل را بده، همین‌جا با چند اتصال دانلود می‌شود.</p>
-  <form id="form">
-    <input id="url" type="url" placeholder="https://example.com/file.zip" required autocomplete="off" />
-    <button type="submit">دانلود</button>
-  </form>
-  <p class="hint">دانلود چنداتصالی وقتی کار می‌کند که سرور هم Range و هم اجازهٔ دسترسی از مرورگر (CORS) بدهد. اگر سرور CORS ندهد، مرورگر نمی‌تواند درصد را بخواند و همان لینک مستقیم باز می‌شود تا خود مرورگر دانلود کند.</p>
-  <div class="list" id="list"></div>
+<canvas id="void" aria-hidden="true"></canvas>
+
+<div class="app" id="app">
+  <header class="topbar enter" style="--from: translate3d(0,-44px,0) scale(.96); --d: 0ms">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div style="min-width:0">
+        <h1 class="brand-name">aipetros-download</h1>
+        <p class="brand-sub" data-i18n="brandSub"></p>
+      </div>
+    </div>
+    <div class="speed-pill" id="speedPill" title="Total speed">
+      <span class="speed-dot" aria-hidden="true"></span>
+      <span id="speedValue" dir="ltr">0 MB/s</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- ------------------------------------------------------------ Home -->
+    <section class="view" data-view="home" aria-label="Downloads">
+      <form class="command enter glass" id="form" style="--from: translate3d(0,-28px,0) scale(.97); --d: 90ms">
+        <div class="frame">
+          <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" required data-i18n-placeholder="urlPlaceholder" />
+          <button class="icon-btn" id="pasteBtn" type="button" data-i18n-aria="paste"></button>
+        </div>
+      </form>
+      <div class="add-wrap enter" style="--from: translate3d(0,18px,0) scale(.84); --d: 170ms">
+        <button class="add-btn" id="addBtn" type="submit" form="form"></button>
+      </div>
+
+      <div class="home-grid">
+        <section aria-labelledby="activeTitle">
+          <div class="group-head enter" style="--from: translate3d(-30px,8px,0); --d: 240ms">
+            <h2 id="activeTitle" data-i18n="activeDownloads"></h2>
+            <span class="group-count" id="activeCount">0</span>
+          </div>
+          <div class="rows" id="activeRows"></div>
+          <p class="empty" id="activeEmpty" data-i18n="emptyActive"></p>
+        </section>
+
+        <section aria-labelledby="filesTitle">
+          <div class="group-head enter" style="--from: translate3d(30px,8px,0); --d: 300ms">
+            <h2 id="filesTitle" data-i18n="fileManager"></h2>
+            <span class="group-count" id="filesCount">0</span>
+          </div>
+          <div class="chips enter" id="fileChips" role="tablist" style="--from: translate3d(0,20px,0) scale(.96); --d: 350ms"></div>
+          <div class="rows" id="fileRows"></div>
+          <p class="empty" id="filesEmpty" data-i18n="emptyFiles"></p>
+        </section>
+      </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- Search -->
+    <section class="view" data-view="search" hidden aria-label="Search">
+      <form class="search-frame glass enter" id="searchForm" style="--from: translate3d(0,-28px,0) scale(.97); --d: 0ms">
+        <div class="frame">
+          <input id="searchInput" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="searchPlaceholder" />
+        </div>
+      </form>
+      <div class="rows" id="searchRows" style="margin-top:16px"></div>
+      <p class="empty" id="searchEmpty" data-i18n="emptySearch" style="margin-top:16px"></p>
+    </section>
+
+    <!-- ----------------------------------------------------------- Files -->
+    <section class="view" data-view="files" hidden aria-label="File Manager">
+      <div class="group-head enter" style="--from: translate3d(-28px,8px,0); --d: 0ms">
+        <h2 data-i18n="fileManager"></h2>
+        <span class="group-count" id="filesCountFull">0</span>
+      </div>
+      <div class="chips enter" id="filesChips" role="tablist" style="--from: translate3d(0,20px,0) scale(.96); --d: 60ms"></div>
+      <div class="rows" id="filesRowsFull"></div>
+      <p class="empty" id="filesEmptyFull" data-i18n="emptyFiles"></p>
+    </section>
+
+    <!-- -------------------------------------------------------- Settings -->
+    <section class="view" data-view="settings" hidden aria-label="Settings">
+      <div class="group-head enter" style="--from: translate3d(0,-22px,0); --d: 0ms">
+        <h2 data-i18n="settingsTitle"></h2>
+      </div>
+      <div class="glass enter" style="--from: translate3d(-26px,8px,0); --d: 60ms">
+        <div class="setting">
+          <div class="setting-text">
+            <p class="setting-title" data-i18n="langTitle"></p>
+            <p class="setting-desc" data-i18n="langDesc"></p>
+          </div>
+          <div class="seg" role="group">
+            <button type="button" id="langFa" lang="fa">فارسی</button>
+            <button type="button" id="langEn" lang="en">English</button>
+          </div>
+        </div>
+        <div class="setting">
+          <div class="setting-text">
+            <p class="setting-title" data-i18n="lowPowerTitle"></p>
+            <p class="setting-desc" data-i18n="lowPowerDesc"></p>
+          </div>
+          <button type="button" role="switch" id="setLowPower" aria-checked="false" data-i18n-aria="lowPowerTitle"></button>
+        </div>
+        <div class="setting">
+          <div class="setting-text">
+            <p class="setting-title" data-i18n="motionTitle"></p>
+            <p class="setting-desc" data-i18n="motionDesc"></p>
+          </div>
+          <button type="button" role="switch" id="setReduceMotion" aria-checked="false" data-i18n-aria="motionTitle"></button>
+        </div>
+      </div>
+      <div class="glass enter setting-block" style="--from: translate3d(26px,8px,0); --d: 110ms; margin-top:14px">
+        <p class="setting-title" data-i18n="storageTitle"></p>
+        <p class="storage-info" id="storageInfo">…</p>
+        <div>
+          <button type="button" class="danger-btn" id="clearFiles" data-i18n="clearFiles"></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="dock enter" id="dock" aria-label="Main" style="--from: translate3d(0,34px,0) scale(.97); --d: 420ms">
+    <button class="dock-btn" type="button" data-nav="home"></button>
+    <button class="dock-btn" type="button" data-nav="search"></button>
+    <button class="dock-btn" type="button" data-nav="files"></button>
+    <button class="dock-btn" type="button" data-nav="settings"></button>
+  </nav>
 </div>
-<div class="dock"><div class="dock-inner">
-  <span class="dock-text" id="dockLabel">آماده</span>
-  <div class="bar"><span id="dockBar"></span></div>
-  <span class="dock-text" id="dockPct">۰٪</span>
-</div></div>
+
+<div class="dropzone" id="dropzone" hidden>
+  <div class="dropzone-inner" data-i18n="dropHint"></div>
+</div>
+<input type="file" id="filePick" hidden multiple />
+<p id="srStatus" class="sr-only" aria-live="polite"></p>
+
 <script type="module">
-const list = document.getElementById("list");
-const form = document.getElementById("form");
-const urlInput = document.getElementById("url");
-const dockLabel = document.getElementById("dockLabel");
-const dockBar = document.getElementById("dockBar");
-const dockPct = document.getElementById("dockPct");
-const jobs = new Map();
+window.addEventListener('error', (event) => { window.__appError = String((event.error && event.error.stack) || event.message); });
+window.addEventListener('unhandledrejection', (event) => { window.__appError = String((event.reason && event.reason.stack) || event.reason); });
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2) + Date.now().toString(36));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const debounce = (fn, ms) => { let timer = 0; return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); }; };
+
+const SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+const ICON = {
+  plus: SVG_OPEN + '<path d="M12 5v14M5 12h14"/></svg>',
+  paste: SVG_OPEN + '<rect x="8" y="4" width="8" height="3.6" rx="1.2"/><path d="M8 6H6v14h12V6h-2"/></svg>',
+  pause: SVG_OPEN + '<path d="M9 5.5v13M15 5.5v13" stroke-width="2.4"/></svg>',
+  play: SVG_OPEN + '<path d="M8.5 5.6l10.5 6.4-10.5 6.4z" fill="currentColor" stroke="none"/></svg>',
+  cancel: SVG_OPEN + '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
+  open: SVG_OPEN + '<path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M18 14.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4.5"/></svg>',
+  save: SVG_OPEN + '<path d="M12 4v10M8 11l4 4 4-4M5 19h14"/></svg>',
+  share: SVG_OPEN + '<circle cx="18" cy="5.5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="18.5" r="2.6"/><path d="M8.3 10.8l7.4-4.2M8.3 13.2l7.4 4.2"/></svg>',
+  trash: SVG_OPEN + '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>',
+  home: SVG_OPEN + '<path d="M12 4v10M8 11l4 4 4-4M5 19h14"/></svg>',
+  search: SVG_OPEN + '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/></svg>',
+  files: SVG_OPEN + '<path d="M4 7.5A2 2 0 0 1 6 5.5h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>',
+  settings: SVG_OPEN + '<path d="M4 7h8.6"/><circle cx="15.4" cy="7" r="2.2"/><path d="M20 7h-2.4"/><path d="M4 17h2.4"/><circle cx="8.6" cy="17" r="2.2"/><path d="M11.2 17H20"/></svg>',
+};
+
+const STRINGS = {
+  en: {
+    title: 'aipetros-download — Download Manager',
+    brandSub: 'Download Manager · File Manager',
+    urlPlaceholder: 'Paste a link — https, ftp, magnet',
+    paste: 'Paste from clipboard',
+    addDownload: 'Add Download',
+    activeDownloads: 'Active Downloads',
+    fileManager: 'File Manager',
+    emptyActive: 'No active downloads — paste a link above.',
+    emptyFiles: 'No files yet. Finished downloads and dropped files are kept here.',
+    filter_all: 'All', filter_video: 'Video', filter_archive: 'Archive', filter_apps: 'Apps', filter_other: 'Other',
+    pause: 'Pause', resume: 'Resume', cancel: 'Cancel', remove: 'Remove',
+    open: 'Open', save: 'Save to device', share: 'Share', delete: 'Delete',
+    status_checking: 'Checking link…', status_preparing: 'Server is preparing the file…', status_running: 'Downloading', status_paused: 'Paused', status_failed: 'Failed', status_done: 'Done',
+    eta: 'ETA',
+    nav_home: 'Downloads', nav_search: 'Search', nav_files: 'Files', nav_settings: 'Settings',
+    searchPlaceholder: 'Search downloads and files',
+    emptySearch: 'Nothing matches yet — type a name to search.',
+    settingsTitle: 'Settings',
+    langTitle: 'Language', langDesc: 'Also switches the layout direction (RTL / LTR).',
+    lowPowerTitle: 'Low power', lowPowerDesc: 'Fewer particles, half frame rate and no glass blur.',
+    motionTitle: 'Reduce motion', motionDesc: 'Turns the entrance choreography and waves into quiet fades.',
+    storageTitle: 'Storage',
+    clearFiles: 'Delete all files',
+    filesWord: 'files',
+    dropHint: 'Drop a link to download, or files to keep in the File Manager',
+    errResolver: 'The server could not prepare this link: ',
+    errIntermediary: 'No resolver answered for this YouTube link — try again or paste a direct file link.',
+    errMerge: 'The merge on the server failed: ',
+    errMergeMissing: 'The merge job on the server was not found — try again.',
+    errMergeTimeout: 'Preparing on the server took too long — try again.',
+    errCors: 'The target server did not allow this page to read the file (CORS). Paste a direct file link, or the download may still start in the browser.',
+    errNoRange: 'The server did not expose a size to this page; the file was fetched in one piece.',
+    completedOne: 'saved to the File Manager',
+  },
+  fa: {
+    title: 'دانلود منیجر — aipetros-download',
+    brandSub: 'مدیر دانلود · مدیر فایل',
+    urlPlaceholder: 'لینک را بچسبان — https، ftp، magnet',
+    paste: 'چسباندن از حافظه',
+    addDownload: 'افزودن دانلود',
+    activeDownloads: 'دانلودهای فعال',
+    fileManager: 'مدیر فایل',
+    emptyActive: 'دانلود فعالی نیست — لینک را بالا بچسبان.',
+    emptyFiles: 'هنوز فایلی نیست. دانلودهای تمام‌شده و فایل‌های رهاشده اینجا می‌مانند.',
+    filter_all: 'همه', filter_video: 'ویدیو', filter_archive: 'آرشیو', filter_apps: 'برنامه', filter_other: 'سایر',
+    pause: 'توقف', resume: 'ادامه', cancel: 'لغو', remove: 'حذف',
+    open: 'باز کردن', save: 'ذخیره در دستگاه', share: 'اشتراک', delete: 'پاک کردن',
+    status_checking: 'بررسی لینک…', status_preparing: 'سرور دارد فایل را آماده می‌کند…', status_running: 'در حال دانلود', status_paused: 'متوقف', status_failed: 'خطا', status_done: 'تمام شد',
+    eta: 'باقی‌مانده',
+    nav_home: 'دانلودها', nav_search: 'جستجو', nav_files: 'فایل‌ها', nav_settings: 'تنظیمات',
+    searchPlaceholder: 'جستجو در دانلودها و فایل‌ها',
+    emptySearch: 'چیزی پیدا نشد — نامی تایپ کن.',
+    settingsTitle: 'تنظیمات',
+    langTitle: 'زبان', langDesc: 'جهت صفحه هم عوض می‌شود (راست‌به‌چپ / چپ‌به‌راست).',
+    lowPowerTitle: 'مصرف کم', lowPowerDesc: 'ذرات کمتر، نصف نرخ فریم و بدون بلور شیشه‌ای.',
+    motionTitle: 'کاهش حرکت', motionDesc: 'ورود بخش‌ها و موج‌ها به محو شدن آرام تبدیل می‌شود.',
+    storageTitle: 'فضای ذخیره‌سازی',
+    clearFiles: 'پاک کردن همهٔ فایل‌ها',
+    filesWord: 'فایل',
+    dropHint: 'یک لینک رها کن تا دانلود شود، یا فایل رها کن تا در مدیر فایل بماند',
+    errResolver: 'سرور نتوانست این لینک را آماده کند: ',
+    errIntermediary: 'برای این لینک یوتیوب سرویس واسط جواب نداد؛ دوباره امتحان کن یا لینک مستقیم فایل بده.',
+    errMerge: 'ادغام روی سرور نشد: ',
+    errMergeMissing: 'کار ادغام روی سرور پیدا نشد؛ دوباره امتحان کن.',
+    errMergeTimeout: 'آماده‌سازی روی سرور طول کشید؛ دوباره امتحان کن.',
+    errCors: 'سرور مقصد به این صفحه اجازهٔ خواندن فایل را نداد (CORS)؛ لینک مستقیم فایل بده یا ممکن است دانلود در مرورگر شروع شود.',
+    errNoRange: 'سرور اندازهٔ فایل را به این صفحه نداد؛ فایل یک‌تکه گرفته شد.',
+    completedOne: 'در مدیر فایل ذخیره شد',
+  },
+};
+
+const SETTINGS_KEY = 'petros-download-settings-v1';
+const prefersReduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const settings = {
+  lang: (navigator.language || 'fa').toLowerCase().startsWith('fa') ? 'fa' : 'en',
+  lowPower: false,
+  reduceMotion: prefersReduced,
+};
+try {
+  const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+  if (saved && typeof saved === 'object') {
+    if (saved.lang === 'fa' || saved.lang === 'en') settings.lang = saved.lang;
+    if (typeof saved.lowPower === 'boolean') settings.lowPower = saved.lowPower;
+    if (typeof saved.reduceMotion === 'boolean') settings.reduceMotion = saved.reduceMotion;
+  }
+} catch {}
+const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} };
+
+const t = (key) => (STRINGS[settings.lang] && STRINGS[settings.lang][key]) || STRINGS.en[key] || key;
+const num = (value) => {
+  const text = String(value);
+  return settings.lang === 'fa' ? text.replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]) : text;
+};
+const fmtBytes = (n) => {
+  if (!n || n < 0) return num(0) + ' B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  const v = n / 1024 ** i;
+  return num(i ? v.toFixed(1) : Math.round(v)) + ' ' + units[i];
+};
+const fmtSpeed = (n) => {
+  if (!n || n <= 0) return num(0) + ' MB/s';
+  if (n >= 1048576) return num((n / 1048576).toFixed(1)) + ' MB/s';
+  return num(Math.max(1, Math.round(n / 1024))) + ' KB/s';
+};
+const fmtTime = (s) => {
+  if (!isFinite(s) || s <= 0) return '—';
+  if (s < 60) return num(Math.ceil(s)) + 's';
+  const m = Math.floor(s / 60);
+  return num(m) + 'm ' + num(Math.ceil(s % 60)) + 's';
+};
+const fmtDate = (ts) => {
+  try {
+    return new Date(ts).toLocaleString(settings.lang === 'fa' ? 'fa-IR' : 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return new Date(ts).toISOString().slice(0, 16).replace('T', ' ');
+  }
+};
+
+const state = {
+  downloads: new Map(),
+  files: [],
+  view: 'home',
+  filter: 'all',
+  query: '',
+};
+
+/* ------------------------------------------------------------ file kinds */
+const RE_VIDEO = /\.(mp4|m4v|mkv|webm|mov|avi|flv|ogv|ts|m3u8|3gp)$/i;
+const RE_ARCHIVE = /\.(zip|rar|7z|tar|gz|tgz|zst|bz2|xz|iso|img)$/i;
+const RE_APPS = /\.(apk|exe|msi|deb|rpm|ipa|pkg|appimage|jar|dmg)$/i;
+function categoryOf(name, type = '') {
+  if (RE_VIDEO.test(name) || /^video\//.test(type)) return 'video';
+  if (RE_ARCHIVE.test(name) || /^application\/(zip|x-zip|x-tar|x-7z|x-rar|x-zstd|gzip)/.test(type)) return 'archive';
+  if (RE_APPS.test(name)) return 'apps';
+  return 'other';
+}
+
+/* ---------------------------------------------------------- IndexedDB files */
+const DB_NAME = 'petros-download';
+const DB_STORE = 'files';
+let dbPromise = null;
+function openDb() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return reject(new Error('no indexedDB'));
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: 'id' });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return dbPromise;
+}
+async function dbPut(record) {
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).put(record);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+async function dbGet(id) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readonly');
+    const request = tx.objectStore(DB_STORE).get(id);
+    request.onsuccess = () => resolve(request.result || null);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function dbAll() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readonly');
+    const request = tx.objectStore(DB_STORE).getAll();
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function dbDelete(id) {
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+async function dbClear() {
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+const memoryBlobs = new Map();
+
+/* ------------------------------------------------------------ wave fields */
+const WAVE_COLORS = {
+  active: [57, 228, 255],
+  paused: [255, 180, 90],
+  done: [63, 240, 184],
+  failed: [255, 111, 111],
+};
+const waves = new Set();
+const dprCap = () => Math.min(window.devicePixelRatio || 1, settings.lowPower ? 1 : 1.5);
+
+class WaveField {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.state = 'active';
+    this.energy = 0.35;
+    this.seed = Math.random() * 10;
+    this.w = 0;
+    this.h = 0;
+    this.parts = [];
+    this.visible = true;
+    this.drawnStatic = false;
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(canvas);
+    if ('IntersectionObserver' in window) {
+      this.io = new IntersectionObserver((entries) => {
+        for (const entry of entries) this.visible = entry.isIntersecting;
+      }, { rootMargin: '80px' });
+      this.io.observe(canvas);
+    }
+    waves.add(this);
+    this.resize();
+  }
+  set(colorState, energy) {
+    this.state = colorState;
+    this.energy = clamp(energy, 0.08, 1);
+  }
+  resize() {
+    const rect = this.canvas.getBoundingClientRect();
+    const w = Math.max(2, Math.round(rect.width));
+    const h = Math.max(2, Math.round(rect.height));
+    if (!w || !h) return;
+    if (w === this.w && h === this.h && this.canvas.width) return;
+    this.w = w;
+    this.h = h;
+    const dpr = dprCap();
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.build();
+    this.drawnStatic = false;
+  }
+  build() {
+    const perPx = settings.lowPower ? 1 / 16 : 1 / 6;
+    const n = clamp(Math.round(this.w * perPx), 8, settings.lowPower ? 54 : 130);
+    this.parts = Array.from({ length: n }, () => ({
+      u: Math.random(),
+      ph: Math.random() * Math.PI * 2,
+      amp: 0.35 + Math.random() * 0.65,
+      freq: 0.7 + Math.random() * 1.6,
+      size: 0.5 + Math.random() * 1.3,
+      alpha: 0.22 + Math.random() * 0.55,
+      dir: Math.random() < 0.35 ? -1 : 1,
+    }));
+  }
+  draw(time) {
+    if (!this.visible || !this.w || !this.h) return;
+    if (settings.reduceMotion && this.drawnStatic) return;
+    const ctx = this.ctx;
+    const rgb = WAVE_COLORS[this.state] || WAVE_COLORS.active;
+    const r = rgb[0], g = rgb[1], b = rgb[2];
+    const w = this.w, h = this.h;
+    ctx.clearRect(0, 0, w, h);
+    const energy = this.energy;
+    const tsec = time / 1000;
+    const flow = 0.5 + energy * 2.6;
+    for (let band = 0; band < 2; band++) {
+      const yBase = h * (band ? 0.66 : 0.44);
+      const amp = h * (0.1 + 0.16 * energy) * (band ? 0.72 : 1);
+      const k = band ? 2.3 : 1.5;
+      const ph = this.seed + band * 1.9;
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      const step = Math.max(8, w / 44);
+      for (let x = 0; x <= w + step; x += step) {
+        const y = yBase
+          + Math.sin((x / w) * Math.PI * 2 * k + tsec * flow * (band ? 0.8 : 1) + ph) * amp
+          + Math.sin((x / w) * Math.PI * 2 * k * 2.7 - tsec * flow * 0.6 + ph) * amp * 0.4;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',' + (0.05 + energy * 0.1).toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of this.parts) {
+      const travel = tsec * (0.02 + 0.07 * energy) * p.dir;
+      const x = ((((p.u + travel) % 1) + 1) % 1) * w;
+      const amp = h * (0.12 + 0.2 * energy) * p.amp;
+      const y = h * 0.52
+        + Math.sin((x / w) * Math.PI * 2 * p.freq + tsec * (0.7 + flow) + p.ph) * amp
+        + Math.sin(tsec * 0.8 + p.ph) * amp * 0.22;
+      const alpha = clamp(p.alpha * (0.3 + 0.7 * energy), 0, 1);
+      ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + alpha.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(x, y, p.size * (0.75 + energy * 0.55), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    this.drawnStatic = true;
+  }
+  dispose() {
+    try { this.ro.disconnect(); } catch {}
+    try { if (this.io) this.io.disconnect(); } catch {}
+    waves.delete(this);
+  }
+}
+
+/* -------------------------------------------------------------- void dust */
+const voidCanvas = $('#void');
+const voidCtx = voidCanvas.getContext('2d');
+let voidParts = [];
+let voidW = 0;
+let voidH = 0;
+let voidStaticDrawn = false;
+
+function resizeVoid() {
+  voidW = Math.max(320, window.innerWidth);
+  voidH = Math.max(320, window.innerHeight);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+  voidCanvas.width = Math.round(voidW * dpr);
+  voidCanvas.height = Math.round(voidH * dpr);
+  voidCanvas.style.width = voidW + 'px';
+  voidCanvas.style.height = voidH + 'px';
+  voidCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  buildVoid();
+  voidStaticDrawn = false;
+}
+function buildVoid() {
+  const perPx = settings.lowPower ? 1 / 150000 : 1 / 52000;
+  const count = clamp(Math.round((voidW * voidH) * perPx), 16, settings.lowPower ? 64 : 150);
+  voidParts = Array.from({ length: count }, () => ({
+    x: Math.random() * voidW,
+    y: Math.random() * voidH,
+    r: 0.4 + Math.random() * 1.3,
+    a: 0.1 + Math.random() * 0.45,
+    vx: (Math.random() - 0.5) * 3.2,
+    vy: (Math.random() - 0.5) * 2.4,
+    ph: Math.random() * Math.PI * 2,
+    hue: Math.random(),
+  }));
+}
+function drawVoid(time) {
+  if (settings.reduceMotion && voidStaticDrawn) return;
+  voidCtx.clearRect(0, 0, voidW, voidH);
+  const tsec = time / 1000;
+  for (const p of voidParts) {
+    const x = ((((p.x + p.vx * tsec) % voidW) + voidW) % voidW);
+    const y = ((((p.y + p.vy * tsec) % voidH) + voidH) % voidH);
+    const twinkle = 0.55 + 0.45 * Math.sin(tsec * 1.3 + p.ph);
+    const alpha = clamp(p.a * twinkle, 0, 1);
+    const tint = p.hue > 0.86 ? '255,190,120' : p.hue > 0.7 ? '120,255,220' : '130,200,255';
+    voidCtx.fillStyle = 'rgba(' + tint + ',' + alpha.toFixed(3) + ')';
+    voidCtx.beginPath();
+    voidCtx.arc(x, y, p.r, 0, Math.PI * 2);
+    voidCtx.fill();
+  }
+  voidStaticDrawn = true;
+}
+
+/* ------------------------------------------------------------- UI language */
+function applyLanguage() {
+  document.documentElement.lang = settings.lang;
+  document.documentElement.dir = settings.lang === 'fa' ? 'rtl' : 'ltr';
+  document.title = t('title');
+  for (const el of $$('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+  for (const el of $$('[data-i18n-placeholder]')) el.setAttribute('placeholder', t(el.dataset.i18nPlaceholder));
+  for (const el of $$('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+  $('#addBtn').innerHTML = ICON.plus + '<span>' + t('addDownload') + '</span>';
+  $('#pasteBtn').innerHTML = ICON.paste;
+  const dockIcons = { home: ICON.home, search: ICON.search, files: ICON.files, settings: ICON.settings };
+  for (const btn of $$('.dock-btn')) {
+    const key = btn.dataset.nav;
+    btn.innerHTML = dockIcons[key] + '<span>' + t('nav_' + key) + '</span>';
+  }
+  renderChips();
+  renderFileLists();
+  renderSearch();
+  updateActiveRowLabels();
+  updateSpeedPill(lastTotalSpeed, lastRunningCount);
+}
+
+/* ------------------------------------------------------------------ chips */
+const FILTERS = ['all', 'video', 'archive', 'apps', 'other'];
+function renderChips() {
+  for (const container of [$('#fileChips'), $('#filesChips')]) {
+    if (!container) continue;
+    container.replaceChildren();
+    for (const filter of FILTERS) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.dataset.filter = filter;
+      chip.setAttribute('role', 'tab');
+      chip.setAttribute('aria-selected', String(state.filter === filter));
+      chip.textContent = t('filter_' + filter);
+      chip.addEventListener('click', () => {
+        state.filter = filter;
+        for (const el of $$('.chip')) el.setAttribute('aria-selected', String(el.dataset.filter === filter));
+        renderFileLists();
+      });
+      container.append(chip);
+    }
+  }
+}
+
+/* -------------------------------------------------------------- active rows */
+const rowRefs = new Map();
+let rowSeq = 0;
+
+function createActiveRow(job) {
+  const el = document.createElement('article');
+  el.className = 'row-card glass enter';
+  el.dataset.state = 'active';
+  const dir = rowSeq++ % 2 === 0 ? -1 : 1;
+  el.style.setProperty('--from', 'translate3d(' + (dir * 46) + 'px, 12px, 0) scale(.96)');
+  el.style.setProperty('--d', Math.min(rowSeq * 70, 320) + 'ms');
+  el.innerHTML = ''
+    + '<div class="row-top">'
+    + '  <div class="row-id">'
+    + '    <span class="row-name"></span>'
+    + '    <span class="row-sub"><span class="sub-size"></span><span class="sub-speed"></span><span class="sub-eta"></span></span>'
+    + '  </div>'
+    + '  <span class="row-pct" dir="ltr"></span>'
+    + '</div>'
+    + '<div class="wave-box"><span class="wave-fill"></span><canvas class="row-wave" aria-hidden="true"></canvas></div>'
+    + '<div class="row-actions">'
+    + '  <button class="orb-btn toggle" type="button"></button>'
+    + '  <button class="orb-btn danger cancel" type="button"></button>'
+    + '</div>'
+    + '<p class="row-error" hidden></p>';
+  const refs = {
+    name: el.querySelector('.row-name'),
+    subSize: el.querySelector('.sub-size'),
+    subSpeed: el.querySelector('.sub-speed'),
+    subEta: el.querySelector('.sub-eta'),
+    pct: el.querySelector('.row-pct'),
+    fill: el.querySelector('.wave-fill'),
+    toggle: el.querySelector('.toggle'),
+    cancel: el.querySelector('.cancel'),
+    error: el.querySelector('.row-error'),
+    wave: el.querySelector('.row-wave'),
+  };
+  refs.toggle.addEventListener('click', () => {
+    if (job.status === 'paused') resumeJob(job);
+    else if (job.status === 'running') pauseJob(job);
+  });
+  refs.cancel.addEventListener('click', () => cancelJob(job));
+  const rec = { el, refs, wave: new WaveField(refs.wave), job };
+  rowRefs.set(job.id, rec);
+  return rec;
+}
+
+function progressOf(job) {
+  if (job.total > 0) return Math.min(100, (job.received / job.total) * 100);
+  if (job.status === 'probing') return Math.min(100, job.prep || 0);
+  return job.status === 'done' ? 100 : 0;
+}
+
+function updateActiveRowLabels() {
+  for (const rec of rowRefs.values()) updateActiveRow(rec.job);
+}
+
+function updateActiveRow(job) {
+  const rec = rowRefs.get(job.id);
+  if (!rec) return;
+  const { el, refs } = rec;
+  const uiState = job.status === 'failed' ? 'failed' : job.status === 'paused' ? 'paused' : 'active';
+  if (el.dataset.state !== uiState) el.dataset.state = uiState;
+  if (refs.name.textContent !== job.name) refs.name.textContent = job.name;
+  const pct = progressOf(job);
+  const pctText = num(Math.round(pct)) + '%';
+  if (refs.pct.textContent !== pctText) refs.pct.textContent = pctText;
+  refs.fill.style.width = pct.toFixed(1) + '%';
+
+  if (job.status === 'probing') {
+    const checking = !(job.prep > 0);
+    refs.subSize.textContent = checking ? t('status_checking') : t('status_preparing') + ' ' + num(Math.round(job.prep || 0)) + '%';
+    refs.subSpeed.textContent = '';
+    refs.subEta.textContent = '';
+  } else {
+    refs.subSize.textContent = job.total > 0 ? fmtBytes(job.received) + ' / ' + fmtBytes(job.total) : fmtBytes(job.received);
+    refs.subSpeed.textContent = job.status === 'running' ? fmtSpeed(job.speed) : job.status === 'paused' ? t('status_paused') : '';
+    const eta = job.speed > 0 && job.total > job.received ? (job.total - job.received) / job.speed : Infinity;
+    refs.subEta.textContent = job.status === 'running' ? t('eta') + ' ' + fmtTime(eta) : '';
+  }
+
+  const canToggle = job.status === 'running' || job.status === 'paused';
+  refs.toggle.disabled = !canToggle;
+  const toggleIcon = job.status === 'paused' ? ICON.play : ICON.pause;
+  if (refs.toggle.dataset.icon !== (job.status === 'paused' ? 'play' : 'pause')) {
+    refs.toggle.dataset.icon = job.status === 'paused' ? 'play' : 'pause';
+    refs.toggle.innerHTML = toggleIcon;
+  }
+  refs.toggle.setAttribute('aria-label', job.status === 'paused' ? t('resume') : t('pause'));
+  const cancelIcon = job.status === 'failed' ? 'remove' : 'cancel';
+  if (refs.cancel.dataset.icon !== cancelIcon) {
+    refs.cancel.dataset.icon = cancelIcon;
+    refs.cancel.innerHTML = job.status === 'failed' ? ICON.trash : ICON.cancel;
+  }
+  refs.cancel.setAttribute('aria-label', job.status === 'failed' ? t('remove') : t('cancel'));
+  if (job.status === 'failed' && job.error) {
+    refs.error.hidden = false;
+    refs.error.textContent = job.error;
+  } else if (!refs.error.hidden) {
+    refs.error.hidden = true;
+    refs.error.textContent = '';
+  }
+}
+
+function removeActiveRow(job) {
+  const rec = rowRefs.get(job.id);
+  if (!rec) return;
+  rec.wave.dispose();
+  rec.el.remove();
+  rowRefs.delete(job.id);
+}
+
+/* -------------------------------------------------------------- file rows */
+const fileTargets = () => [
+  { list: $('#fileRows'), empty: $('#filesEmpty'), animate: true },
+  { list: $('#filesRowsFull'), empty: $('#filesEmptyFull'), animate: false },
+];
+
+function createFileRow(entry, index, animate) {
+  const el = document.createElement('article');
+  el.className = 'row-card file-card glass' + (animate ? ' enter' : '');
+  el.dataset.state = 'done';
+  if (animate) {
+    el.style.setProperty('--from', 'translate3d(0, 24px, 0) scale(.97)');
+    el.style.setProperty('--d', Math.min(index * 45, 300) + 'ms');
+  }
+  const withWave = index < 12;
+  el.innerHTML = ''
+    + '<div class="row-top">'
+    + '  <div class="row-id"><span class="row-name"></span><span class="row-sub"><span class="sub-size"></span><span class="sub-date"></span></span></div>'
+    + '  <span class="file-badge"></span>'
+    + '</div>'
+    + '<div class="wave-box small"><span class="wave-fill" style="width:100%"></span>' + (withWave ? '<canvas class="row-wave" aria-hidden="true"></canvas>' : '') + '</div>'
+    + '<div class="row-actions">'
+    + '  <button class="orb-btn open" type="button"></button>'
+    + '  <button class="orb-btn save" type="button"></button>'
+    + (navigator.canShare ? '  <button class="orb-btn share" type="button"></button>' : '')
+    + '  <button class="orb-btn danger delete" type="button"></button>'
+    + '</div>';
+  el.querySelector('.row-name').textContent = entry.name;
+  el.querySelector('.sub-size').textContent = fmtBytes(entry.size);
+  el.querySelector('.sub-date').textContent = fmtDate(entry.createdAt);
+  el.querySelector('.file-badge').textContent = t('filter_' + entry.category);
+
+  const openBtn = el.querySelector('.open');
+  openBtn.innerHTML = ICON.open;
+  openBtn.setAttribute('aria-label', t('open'));
+  openBtn.addEventListener('click', () => openFile(entry));
+
+  const saveBtn = el.querySelector('.save');
+  saveBtn.innerHTML = ICON.save;
+  saveBtn.setAttribute('aria-label', t('save'));
+  saveBtn.addEventListener('click', () => saveFile(entry));
+
+  const shareBtn = el.querySelector('.share');
+  if (shareBtn) {
+    shareBtn.innerHTML = ICON.share;
+    shareBtn.setAttribute('aria-label', t('share'));
+    shareBtn.addEventListener('click', () => shareFile(entry));
+  }
+
+  const deleteBtn = el.querySelector('.delete');
+  deleteBtn.innerHTML = ICON.trash;
+  deleteBtn.setAttribute('aria-label', t('delete'));
+  deleteBtn.addEventListener('click', () => deleteFileEntry(entry));
+
+  if (withWave) {
+    const wave = new WaveField(el.querySelector('.row-wave'));
+    wave.set('done', 0.3);
+    el._wave = wave;
+  }
+  return el;
+}
+
+function renderFileLists() {
+  const shown = state.files
+    .filter((entry) => state.filter === 'all' || entry.category === state.filter)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  for (const target of fileTargets()) {
+    if (!target.list) continue;
+    for (const old of target.list.children) if (old._wave) old._wave.dispose();
+    target.list.replaceChildren();
+    target.empty.hidden = shown.length > 0;
+    target.list.hidden = shown.length === 0;
+    shown.forEach((entry, index) => target.list.append(createFileRow(entry, index, target.animate)));
+  }
+  syncCounts();
+}
+
+/* ----------------------------------------------------------- file actions */
+async function getBlobFor(entry) {
+  if (memoryBlobs.has(entry.id)) return memoryBlobs.get(entry.id);
+  try {
+    const row = await dbGet(entry.id);
+    if (row && row.blob) {
+      memoryBlobs.set(entry.id, row.blob);
+      return row.blob;
+    }
+  } catch {}
+  return null;
+}
+async function openFile(entry) {
+  const blob = await getBlobFor(entry);
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
+  const win = window.open(url, '_blank', 'noopener');
+  if (!win) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 90000);
+}
+async function saveFile(entry) {
+  const blob = await getBlobFor(entry);
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = entry.name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+async function shareFile(entry) {
+  const blob = await getBlobFor(entry);
+  if (!blob) return;
+  try {
+    const file = new File([blob], entry.name, { type: entry.type || blob.type || 'application/octet-stream' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: entry.name });
+    } else if (navigator.share) {
+      await navigator.share({ title: entry.name, text: entry.name });
+    }
+  } catch {}
+}
+async function deleteFileEntry(entry) {
+  state.files = state.files.filter((item) => item.id !== entry.id);
+  memoryBlobs.delete(entry.id);
+  try { await dbDelete(entry.id); } catch {}
+  renderFileLists();
+  renderSearch();
+  renderSettings();
+}
+async function clearAllFiles() {
+  state.files = [];
+  memoryBlobs.clear();
+  try { await dbClear(); } catch {}
+  renderFileLists();
+  renderSearch();
+  renderSettings();
+}
+
+async function addLocalFiles(fileList) {
+  for (const file of Array.from(fileList || [])) {
+    const entry = {
+      id: uid(),
+      name: file.name || 'file',
+      type: file.type || 'application/octet-stream',
+      size: file.size || 0,
+      createdAt: Date.now(),
+      category: categoryOf(file.name || '', file.type || ''),
+    };
+    memoryBlobs.set(entry.id, file);
+    state.files.unshift(entry);
+    try { await dbPut({ ...entry, blob: file }); } catch {}
+  }
+  renderFileLists();
+  renderSearch();
+  renderSettings();
+}
+
+async function loadFilesFromDb() {
+  try {
+    const rows = await dbAll();
+    for (const row of rows) {
+      if (!row || !row.id) continue;
+      if (row.blob) memoryBlobs.set(row.id, row.blob);
+      state.files.push({
+        id: row.id,
+        name: row.name || 'file',
+        type: row.type || 'application/octet-stream',
+        size: row.size || 0,
+        createdAt: row.createdAt || Date.now(),
+        category: row.category || categoryOf(row.name || '', row.type || ''),
+      });
+    }
+  } catch {}
+}
+
+/* -------------------------------------------------------- download engine */
 const CONNECTIONS = 4;
 const YOUTUBE_ID = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/;
 
-// YouTube pages have no direct file: ask a resolver for the media URL first.
+function nameFromUrl(url, fallback) {
+  try {
+    const part = new URL(url).pathname.split('/').filter(Boolean).pop();
+    if (part && part.includes('.')) return decodeURIComponent(part);
+  } catch {}
+  return fallback || 'download';
+}
+
 async function resolveMediaUrl(url) {
   const match = YOUTUBE_ID.exec(url);
   if (!match) return { url };
   const id = match[1];
-  const name = `youtube-${id}.mp4`;
-  let resolverError = "";
+  const name = 'youtube-' + id + '.mp4';
+  let resolverError = '';
   try {
-    const response = await fetch(`./api/resolve?url=${encodeURIComponent(url)}&_=${Date.now()}`, {
-      cache: "no-store",
+    const response = await fetch('./api/resolve?url=' + encodeURIComponent(url) + '&_=' + Date.now(), {
+      cache: 'no-store',
       signal: AbortSignal.timeout(120000),
     });
     const payload = await response.json().catch(() => null);
-    if (response.ok && payload?.url) return { url: payload.url, name: payload.filename || name, statusUrl: payload.status || "" };
-    // Our own resolver answered: its message says what yt-dlp hit, so keep it.
-    if (payload?.error) resolverError = payload.error;
+    if (response.ok && payload && payload.url) return { url: payload.url, name: payload.filename || name, statusUrl: payload.status || '' };
+    if (payload && payload.error) resolverError = payload.error;
   } catch {}
-  if (resolverError) throw new Error(`سرور نتوانست این لینک را آماده کند: ${resolverError}`);
+  if (resolverError) throw new Error(t('errResolver') + resolverError);
   try {
-    const response = await fetch("https://api.cobalt.tools/api/json", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ url, vQuality: "1080" }),
+    const response = await fetch('https://api.cobalt.tools/api/json', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ url, vQuality: '1080' }),
     });
     if (response.ok) {
       const payload = await response.json();
@@ -92,7 +1270,7 @@ async function resolveMediaUrl(url) {
     }
   } catch {}
   try {
-    const response = await fetch(`https://pipedapi.kavin.rocks/streams/${id}`);
+    const response = await fetch('https://pipedapi.kavin.rocks/streams/' + id);
     if (response.ok) {
       const payload = await response.json();
       const videos = (payload.videoStreams || []).filter((s) => s && s.url && !s.videoOnly);
@@ -101,131 +1279,29 @@ async function resolveMediaUrl(url) {
       if (pick) return { url: pick.url, name };
     }
   } catch {}
-  throw new Error("برای این لینک یوتیوب سرویس واسط (cobalt/piped) جواب نداد؛ دوباره امتحان کن یا لینک مستقیم فایل بده.");
+  throw new Error(t('errIntermediary'));
 }
 
-const fmtBytes = (n) => {
-  if (!n) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
-  return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${units[i]}`;
-};
-const fmtTime = (s) => !isFinite(s) || s <= 0 ? "—" : s < 60 ? `${Math.ceil(s)}s` : `${Math.floor(s / 60)}m ${Math.ceil(s % 60)}s`;
-const fa = (s) => String(s).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
-
-function nameFromUrl(url, fallback) {
-  try {
-    const part = new URL(url).pathname.split("/").filter(Boolean).pop();
-    if (part && part.includes(".")) return decodeURIComponent(part);
-  } catch {}
-  return fallback || "download";
-}
-
-function progressOf(job) {
-  if (job.total > 0) return Math.min(100, (job.received / job.total) * 100);
-  if (job.status === "probing") return Math.min(100, job.prep || 0);
-  return job.status === "done" ? 100 : 0;
-}
-
-function render() {
-  list.replaceChildren();
-  for (const job of [...jobs.values()].reverse()) {
-    const card = document.createElement("div");
-    card.className = "card";
-    const pct = progressOf(job);
-    const elapsed = (performance.now() - job.since) / 1000;
-    const speed = job.status === "running" && elapsed > 0.2 ? (job.received - job.markReceived) / elapsed : 0;
-    const eta = speed > 0 && job.total > job.received ? (job.total - job.received) / speed : Infinity;
-    const statusText = { probing: job.prep ? `سرور دارد فایل را آماده می‌کند… ${fa(job.prep)}٪` : "بررسی لینک…", running: "در حال دانلود", paused: "متوقف", done: "تمام شد", failed: "خطا", canceled: "لغو شد" }[job.status] || job.status;
-    card.innerHTML = `
-      <div class="row"><span class="name"></span><button class="ghost save" hidden>ذخیره</button></div>
-      <div class="bar ${job.status === "done" ? "done" : job.status === "failed" ? "failed" : ""}"><span></span></div>
-      <div class="row">
-        <span class="meta"></span>
-        <span class="row" style="gap:6px">
-          <button class="ghost toggle" ${["paused", "running"].includes(job.status) ? "" : "disabled"}>${job.status === "paused" ? "ادامه" : "توقف"}</button>
-          <button class="ghost cancel" ${["running", "paused", "probing"].includes(job.status) ? "" : "disabled"}>لغو</button>
-        </span>
-      </div>
-      ${job.error ? `<div class="err"></div>` : ""}`;
-    card.querySelector(".name").textContent = job.name;
-    card.querySelector(".bar > span").style.width = `${pct}%`;
-    card.querySelector(".meta").textContent = job.total
-      ? `${fmtBytes(job.received)} / ${fmtBytes(job.total)} · ${fmtBytes(speed)}/s · ${fmtTime(eta)}`
-      : `${statusText} · ${fmtBytes(job.received)}`;
-    if (job.error) card.querySelector(".err").textContent = job.error;
-    if (job.status === "done") {
-      const save = card.querySelector(".save");
-      save.hidden = false;
-      save.addEventListener("click", () => saveJob(job));
-    }
-    card.querySelector(".toggle").addEventListener("click", () => job.status === "paused" ? resumeJob(job) : pauseJob(job));
-    card.querySelector(".cancel").addEventListener("click", () => cancelJob(job));
-    list.append(card);
+async function waitForServerMedia(job, resolved) {
+  if (!resolved.statusUrl) return;
+  const deadline = Date.now() + 30 * 60 * 1000;
+  job.prep = 0;
+  for (;;) {
+    if (job.canceled) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    const response = await fetch(resolved.statusUrl + '&_=' + Date.now(), { cache: 'no-store' });
+    const payload = await response.json().catch(() => ({}));
+    if (payload.state === 'ready') return;
+    if (payload.state === 'error') throw new Error(t('errMerge') + (payload.error || '—'));
+    if (payload.state === 'missing') throw new Error(t('errMergeMissing'));
+    job.prep = Number(payload.pct) || 0;
+    updateActiveRow(job);
+    if (Date.now() > deadline) throw new Error(t('errMergeTimeout'));
+    await new Promise((done) => setTimeout(done, 2000));
   }
-  const active = [...jobs.values()].filter((j) => ["running", "probing"].includes(j.status));
-  const totals = [...jobs.values()].filter((j) => j.total > 0);
-  const allPct = totals.length ? totals.reduce((a, j) => a + progressOf(j), 0) / totals.length : 0;
-  const done = [...jobs.values()].filter((j) => j.status === "done").length;
-  dockLabel.textContent = active.length
-    ? `${fa(active.length)} دانلود فعال`
-    : jobs.size ? `${fa(done)} از ${fa(jobs.size)} تمام شد` : "آماده";
-  dockBar.style.width = `${allPct}%`;
-  dockPct.textContent = `${fa(Math.round(allPct))}٪`;
-}
-
-function saveJob(job) {
-  const blob = new Blob([job.buffer], { type: job.type || "application/octet-stream" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = job.name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-}
-
-function newJob(url) {
-  const id = crypto.randomUUID();
-  const job = { id, url, name: nameFromUrl(url), total: 0, received: 0, status: "probing", buffer: null, segments: [], controller: null, since: performance.now(), markReceived: 0, type: "" };
-  jobs.set(id, job);
-  return job;
-}
-
-function resetSpeedMark(job) {
-  job.since = performance.now();
-  job.markReceived = job.received;
-}
-
-async function runSegments(job) {
-  if (!job.buffer) job.buffer = new Uint8Array(job.total);
-  job.controller = new AbortController();
-  const signal = job.controller.signal;
-  let lastRender = 0;
-  await Promise.all(job.segments.map(async (seg) => {
-    while (seg.got < seg.end - seg.start + 1) {
-      if (signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
-      const from = seg.start + seg.got;
-      const response = await fetch(job.source || job.url, { headers: { Range: `bytes=${from}-${seg.end}` }, signal });
-      if (!response.ok && response.status !== 206) throw new Error(`HTTP ${response.status}`);
-      if (!response.body) throw new Error("no stream");
-      const reader = response.body.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const room = seg.end - seg.start + 1 - seg.got;
-        const chunk = value.length > room ? value.subarray(0, room) : value;
-        job.buffer.set(chunk, seg.start + seg.got);
-        seg.got += chunk.length;
-        job.received += chunk.length;
-        if (performance.now() - lastRender > 150) { lastRender = performance.now(); render(); }
-      }
-    }
-  }));
 }
 
 function planSegments(job) {
-  const count = job.total > 1_048_576 ? CONNECTIONS : 1;
+  const count = job.total > 1048576 ? CONNECTIONS : 1;
   const size = Math.floor(job.total / count);
   job.segments = [];
   for (let i = 0; i < count; i++) {
@@ -236,126 +1312,498 @@ function planSegments(job) {
   job.buffer = new Uint8Array(job.total);
 }
 
-function finishRun(job) {
-  job.status = "done";
+async function runSegments(job) {
+  if (!job.buffer) job.buffer = new Uint8Array(job.total);
+  job.controller = new AbortController();
+  const signal = job.controller.signal;
+  await Promise.all(job.segments.map(async (seg) => {
+    while (seg.got < seg.end - seg.start + 1) {
+      if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      const from = seg.start + seg.got;
+      const response = await fetch(job.source || job.url, { headers: { Range: 'bytes=' + from + '-' + seg.end }, signal });
+      if (!response.ok && response.status !== 206) throw new Error('HTTP ' + response.status);
+      if (!response.body) throw new Error('no stream');
+      const reader = response.body.getReader();
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        const room = seg.end - seg.start + 1 - seg.got;
+        const value = chunk.value.length > room ? chunk.value.subarray(0, room) : chunk.value;
+        job.buffer.set(value, seg.start + seg.got);
+        seg.got += value.length;
+        job.received += value.length;
+      }
+    }
+  }));
+}
+
+async function addCompletedFile(job, blob) {
+  const entry = {
+    id: uid(),
+    name: job.name || nameFromUrl(job.url),
+    type: blob.type || job.type || 'application/octet-stream',
+    size: blob.size || job.total || 0,
+    createdAt: Date.now(),
+    category: categoryOf(job.name || '', blob.type || job.type || ''),
+  };
+  memoryBlobs.set(entry.id, blob);
+  state.files.unshift(entry);
+  try { await dbPut({ ...entry, blob }); } catch {}
+  $('#srStatus').textContent = entry.name + ' ' + t('completedOne');
+}
+
+async function finishRun(job) {
+  if (job.canceled) return;
+  job.status = 'done';
   job.received = job.total;
-  render();
-  saveJob(job);
+  const blob = new Blob(job.buffer ? [job.buffer] : [], { type: job.type || 'application/octet-stream' });
+  await addCompletedFile(job, blob);
+  removeActiveRow(job);
+  state.downloads.delete(job.id);
+  renderFileLists();
+  renderSearch();
+  renderSettings();
+  syncCounts();
 }
 
 function handleRunError(job, error) {
-  if (error?.name === "AbortError") {
-    job.status = job.pausedAfterAbort ? "paused" : "canceled";
-  } else {
-    job.status = "failed";
-    const text = String(error?.message ?? error);
-    job.error = /Failed to fetch|NetworkError|Load failed/i.test(text)
-      ? "سرور مقصد به مرورگر اجازهٔ دسترسی (CORS) نداد؛ لینک مستقیم فایل بده یا مقصد باید هدر CORS بدهد."
-      : text;
+  if (job.canceled || job.status === 'done') return;
+  if (error && error.name === 'AbortError') {
+    if (job.pausedAfterAbort) {
+      job.status = 'paused';
+      job.speed = 0;
+      updateActiveRow(job);
+    } else {
+      removeActiveRow(job);
+      state.downloads.delete(job.id);
+      syncCounts();
+      renderSearch();
+    }
+    return;
   }
-  render();
-}
-
-// A YouTube link whose video and audio streams are separate is downloaded and
-// merged on the server first; wait for that job, showing its percentage.
-async function waitForServerMedia(job, resolved) {
-  if (!resolved.statusUrl) return;
-  const deadline = Date.now() + 30 * 60 * 1000;
-  job.prep = 0;
-  for (;;) {
-    const response = await fetch(`${resolved.statusUrl}&_=${Date.now()}`, { cache: "no-store" });
-    const state = await response.json().catch(() => ({}));
-    if (state.state === "ready") return;
-    if (state.state === "error") throw new Error(`ادغام روی سرور نشد: ${state.error || "خطای نامشخص"}`);
-    if (state.state === "missing") throw new Error("کار ادغام روی سرور پیدا نشد؛ دوباره امتحان کن.");
-    job.prep = Number(state.pct) || 0;
-    render();
-    if (Date.now() > deadline) throw new Error("آماده‌سازی روی سرور طول کشید؛ دوباره امتحان کن.");
-    await new Promise((done) => setTimeout(done, 2000));
-  }
+  job.status = 'failed';
+  job.speed = 0;
+  const text = String((error && error.message) || error);
+  job.error = /Failed to fetch|NetworkError|Load failed/i.test(text) ? t('errCors') : text;
+  updateActiveRow(job);
+  renderSearch();
 }
 
 async function startJob(job) {
   try {
     const resolved = await resolveMediaUrl(job.url);
+    if (job.canceled) return;
     if (resolved.name) job.name = resolved.name;
-    render();
+    updateActiveRow(job);
     await waitForServerMedia(job, resolved);
+    if (job.canceled) return;
     job.source = resolved.url;
-    render();
-    const probe = await fetch(job.source, { headers: { Range: "bytes=0-0" } });
+    updateActiveRow(job);
+    const probe = await fetch(job.source, { headers: { Range: 'bytes=0-0' } });
+    if (job.canceled) return;
     if (!probe.ok && probe.status !== 206) {
-      const detail = await probe.text().catch(() => "");
-      let message = "";
-      try {
-        message = JSON.parse(detail).error || "";
-      } catch {}
-      throw new Error(message ? `${message} (HTTP ${probe.status})` : `HTTP ${probe.status}`);
+      const detail = await probe.text().catch(() => '');
+      let message = '';
+      try { message = JSON.parse(detail).error || ''; } catch {}
+      throw new Error(message ? message + ' (HTTP ' + probe.status + ')' : 'HTTP ' + probe.status);
     }
-    const cd = probe.headers.get("content-disposition") || "";
-    const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(cd);
-    if (match) job.name = nameFromUrl("x/" + decodeURIComponent(match[1].trim().replace(/"/g, "")), job.name);
-    job.type = probe.headers.get("content-type") || "";
-    const range = probe.headers.get("content-range");
-    const total = range ? Number((/\/(\d+)/.exec(range) || [])[1] || 0) : Number(probe.headers.get("content-length") || 0);
-    probe.body?.cancel?.();
+    const disposition = probe.headers.get('content-disposition') || '';
+    const nameMatch = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
+    if (nameMatch) job.name = nameFromUrl('x/' + decodeURIComponent(nameMatch[1].trim().replace(/"/g, '')), job.name);
+    job.type = probe.headers.get('content-type') || '';
+    const range = probe.headers.get('content-range');
+    const total = range ? Number((/\/(\d+)/.exec(range) || [])[1] || 0) : Number(probe.headers.get('content-length') || 0);
+    try { if (probe.body) probe.body.cancel(); } catch {}
     if (!(total > 0)) {
-      job.status = "done";
-      job.error = "سرور اجازهٔ خواندن درصد از مرورگر نداد؛ دانلود مستقیم مرورگر باز شد.";
-      render();
-      const link = document.createElement("a");
-      link.href = job.source || job.url;
-      link.download = job.name;
-      document.body.append(link);
-      link.click();
-      link.remove();
+      // No size/Range from the server: take the whole file in one request and keep it.
+      const blob = await (await fetch(job.source || job.url)).blob();
+      if (job.canceled) return;
+      job.type = blob.type || job.type;
+      job.total = blob.size;
+      job.received = blob.size;
+      job.status = 'done';
+      await addCompletedFile(job, blob);
+      removeActiveRow(job);
+      state.downloads.delete(job.id);
+      renderFileLists();
+      renderSearch();
+      renderSettings();
+      syncCounts();
       return;
     }
     job.total = total;
     planSegments(job);
-    job.status = "running";
-    resetSpeedMark(job);
-    render();
+    job.status = 'running';
+    job._lastBytes = job.received;
+    job.speed = 0;
+    updateActiveRow(job);
     await runSegments(job);
-    finishRun(job);
+    await finishRun(job);
   } catch (error) {
     handleRunError(job, error);
   }
 }
 
 function pauseJob(job) {
+  if (job.status !== 'running') return;
   job.pausedAfterAbort = true;
-  job.controller?.abort();
-  job.status = "paused";
-  render();
+  try { if (job.controller) job.controller.abort(); } catch {}
+  job.status = 'paused';
+  job.speed = 0;
+  updateActiveRow(job);
 }
 
 function resumeJob(job) {
-  if (job.status !== "paused") return;
+  if (job.status !== 'paused') return;
   job.pausedAfterAbort = false;
-  job.status = "running";
-  resetSpeedMark(job);
-  render();
+  job.status = 'running';
+  job._lastBytes = job.received;
+  updateActiveRow(job);
   runSegments(job).then(() => finishRun(job)).catch((error) => handleRunError(job, error));
 }
 
 function cancelJob(job) {
+  job.canceled = true;
   job.pausedAfterAbort = false;
-  job.controller?.abort();
-  if (job.status !== "probing") job.status = "canceled";
-  render();
+  try { if (job.controller) job.controller.abort(); } catch {}
+  removeActiveRow(job);
+  state.downloads.delete(job.id);
+  syncCounts();
+  renderSearch();
 }
 
-form.addEventListener("submit", (event) => {
+function startDownload(rawUrl) {
+  const url = String(rawUrl || '').trim();
+  if (!url) return;
+  const job = {
+    id: uid(),
+    url,
+    name: nameFromUrl(url),
+    total: 0,
+    received: 0,
+    status: 'probing',
+    buffer: null,
+    segments: [],
+    controller: null,
+    type: '',
+    speed: 0,
+    prep: 0,
+    canceled: false,
+    pausedAfterAbort: false,
+    _lastBytes: 0,
+  };
+  state.downloads.set(job.id, job);
+  const rec = createActiveRow(job);
+  $('#activeRows').prepend(rec.el);
+  updateActiveRow(job);
+  syncCounts();
+  renderSearch();
+  startJob(job);
+}
+
+/* ------------------------------------------------------------- search view */
+function renderSearch() {
+  const list = $('#searchRows');
+  const empty = $('#searchEmpty');
+  if (!list || !empty) return;
+  const query = state.query.trim().toLowerCase();
+  list.replaceChildren();
+  if (!query) {
+    empty.hidden = false;
+    return;
+  }
+  const results = [];
+  for (const job of state.downloads.values()) {
+    if (job.name.toLowerCase().includes(query)) results.push({ type: 'download', job });
+  }
+  for (const file of state.files) {
+    if (file.name.toLowerCase().includes(query)) results.push({ type: 'file', file });
+  }
+  empty.hidden = results.length > 0;
+  for (const result of results.slice(0, 40)) {
+    const entry = result.type === 'file' ? result.file : result.job;
+    const el = document.createElement('article');
+    el.className = 'row-card glass enter';
+    el.dataset.state = result.type === 'file' ? 'done' : result.job.status === 'failed' ? 'failed' : result.job.status === 'paused' ? 'paused' : 'active';
+    el.style.setProperty('--from', 'translate3d(0,18px,0) scale(.97)');
+    el.style.setProperty('--d', '0ms');
+    el.innerHTML = ''
+      + '<div class="row-top">'
+      + '  <div class="row-id"><span class="row-name"></span><span class="row-sub"><span class="sub-size"></span></span></div>'
+      + '  <button class="orb-btn action" type="button"></button>'
+      + '</div>';
+    el.querySelector('.row-name').textContent = entry.name;
+    if (result.type === 'file') {
+      el.querySelector('.sub-size').textContent = fmtBytes(result.file.size) + ' · ' + t('filter_' + result.file.category);
+      const btn = el.querySelector('.action');
+      btn.innerHTML = ICON.open;
+      btn.setAttribute('aria-label', t('open'));
+      btn.addEventListener('click', () => openFile(result.file));
+    } else {
+      el.querySelector('.sub-size').textContent = t('status_' + result.job.status) + ' · ' + num(Math.round(progressOf(result.job))) + '%';
+      const btn = el.querySelector('.action');
+      btn.innerHTML = ICON.home;
+      btn.setAttribute('aria-label', t('nav_home'));
+      btn.addEventListener('click', () => switchView('home'));
+    }
+    list.append(el);
+  }
+}
+
+/* ---------------------------------------------------------------- settings */
+let lastTotalSpeed = 0;
+let lastRunningCount = 0;
+
+async function updateStorageInfo() {
+  const el = $('#storageInfo');
+  if (!el) return;
+  const totalBytes = state.files.reduce((sum, item) => sum + (item.size || 0), 0);
+  let text = num(state.files.length) + ' ' + t('filesWord') + ' · ' + fmtBytes(totalBytes);
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const estimate = await navigator.storage.estimate();
+      if (estimate && estimate.quota) text += ' · ' + fmtBytes(estimate.usage || 0) + ' / ' + fmtBytes(estimate.quota);
+    }
+  } catch {}
+  el.textContent = text;
+}
+
+function renderSettings() {
+  const langFa = $('#langFa');
+  const langEn = $('#langEn');
+  if (langFa) langFa.setAttribute('aria-pressed', String(settings.lang === 'fa'));
+  if (langEn) langEn.setAttribute('aria-pressed', String(settings.lang === 'en'));
+  const lowPower = $('#setLowPower');
+  if (lowPower) lowPower.setAttribute('aria-checked', String(settings.lowPower));
+  const reduce = $('#setReduceMotion');
+  if (reduce) reduce.setAttribute('aria-checked', String(settings.reduceMotion));
+  updateStorageInfo();
+}
+
+/* ------------------------------------------------------------------ counts */
+function syncCounts() {
+  const active = state.downloads.size;
+  const files = state.files.length;
+  const activeCount = $('#activeCount');
+  const filesCount = $('#filesCount');
+  const filesCountFull = $('#filesCountFull');
+  if (activeCount) activeCount.textContent = num(active);
+  if (filesCount) filesCount.textContent = num(files);
+  if (filesCountFull) filesCountFull.textContent = num(files);
+  const activeEmpty = $('#activeEmpty');
+  if (activeEmpty) activeEmpty.hidden = active > 0;
+  const activeRows = $('#activeRows');
+  if (activeRows) activeRows.hidden = active === 0;
+}
+
+function updateSpeedPill(totalSpeed, runningCount) {
+  lastTotalSpeed = totalSpeed;
+  lastRunningCount = runningCount;
+  const pill = $('#speedPill');
+  const value = $('#speedValue');
+  if (!pill || !value) return;
+  pill.classList.toggle('live', runningCount > 0);
+  const text = fmtSpeed(totalSpeed);
+  if (value.textContent !== text) value.textContent = text;
+}
+
+/* -------------------------------------------------------------------- loop */
+let lastFrame = performance.now();
+let frameCount = 0;
+let lastPaint = 0;
+
+function tickDownloads(now, dt) {
+  let totalSpeed = 0;
+  let runningCount = 0;
+  for (const job of state.downloads.values()) {
+    const rec = rowRefs.get(job.id);
+    if (job.status === 'running' && dt > 0) {
+      const delta = job.received - (job._lastBytes === undefined ? job.received : job._lastBytes);
+      job._lastBytes = job.received;
+      const instant = Math.max(0, delta / dt);
+      job.speed = (job.speed || 0) * 0.78 + instant * 0.22;
+      if (job.speed < 600) job.speed = 0;
+      totalSpeed += job.speed;
+      runningCount += 1;
+    } else if (job.status !== 'running') {
+      job.speed = 0;
+      job._lastBytes = job.received;
+    }
+    if (rec) {
+      const waveState = job.status === 'failed' ? 'failed' : job.status === 'paused' ? 'paused' : 'active';
+      const energy = job.status === 'running' ? clamp(0.18 + job.speed / (6 * 1048576), 0.18, 1) : job.status === 'paused' ? 0.16 : 0.3;
+      rec.wave.set(waveState, energy);
+    }
+  }
+  if (now - lastPaint > 120) {
+    lastPaint = now;
+    for (const job of state.downloads.values()) updateActiveRow(job);
+    updateSpeedPill(totalSpeed, runningCount);
+  }
+}
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (document.hidden) {
+    lastFrame = now;
+    return;
+  }
+  const dt = clamp((now - lastFrame) / 1000, 0, 0.1);
+  lastFrame = now;
+  frameCount += 1;
+  if (settings.lowPower && frameCount % 2 === 0) return;
+  tickDownloads(now, dt);
+  const time = settings.reduceMotion ? 0 : now;
+  for (const wave of waves) wave.draw(time);
+  drawVoid(time);
+}
+
+/* ------------------------------------------------------------------- views */
+function switchView(view) {
+  if (state.view === view) return;
+  state.view = view;
+  for (const section of $$('.view')) section.hidden = section.dataset.view !== view;
+  for (const btn of $$('.dock-btn')) {
+    const active = btn.dataset.nav === view;
+    if (active) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
+  }
+  const section = $('[data-view="' + view + '"]');
+  if (section) {
+    for (const el of $$('.enter', section)) {
+      el.style.animation = 'none';
+      void el.offsetWidth;
+      el.style.animation = '';
+    }
+  }
+  if (view === 'search') setTimeout(() => $('#searchInput').focus(), 60);
+  if (view === 'files' || view === 'settings') renderFileLists();
+  if (view === 'settings') renderSettings();
+}
+
+/* ------------------------------------------------------------------ events */
+const form = $('#form');
+const urlInput = $('#url');
+form.addEventListener('submit', (event) => {
   event.preventDefault();
   const url = urlInput.value.trim();
   if (!url) return;
-  const job = newJob(url);
-  urlInput.value = "";
-  render();
-  startJob(job);
+  urlInput.value = '';
+  startDownload(url);
 });
-render();
+
+$('#pasteBtn').addEventListener('click', async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) {
+      urlInput.value = text.trim();
+      urlInput.focus();
+    }
+  } catch {
+    urlInput.focus();
+  }
+});
+
+$('#searchInput').addEventListener('input', (event) => {
+  state.query = event.target.value || '';
+  renderSearch();
+});
+$('#searchForm').addEventListener('submit', (event) => event.preventDefault());
+
+for (const btn of $$('.dock-btn')) btn.addEventListener('click', () => switchView(btn.dataset.nav));
+
+$('#langFa').addEventListener('click', () => { settings.lang = 'fa'; saveSettings(); applyLanguage(); renderSettings(); });
+$('#langEn').addEventListener('click', () => { settings.lang = 'en'; saveSettings(); applyLanguage(); renderSettings(); });
+$('#setLowPower').addEventListener('click', () => {
+  settings.lowPower = !settings.lowPower;
+  saveSettings();
+  applySettings();
+});
+$('#setReduceMotion').addEventListener('click', () => {
+  settings.reduceMotion = !settings.reduceMotion;
+  saveSettings();
+  applySettings();
+});
+$('#clearFiles').addEventListener('click', () => { clearAllFiles(); });
+$('#filePick').addEventListener('change', (event) => {
+  addLocalFiles(event.target.files);
+  event.target.value = '';
+});
+
+/* -------------------------------------------------------------- drag & drop */
+const dropzone = $('#dropzone');
+let dragDepth = 0;
+const hasPayload = (event) => {
+  const types = event.dataTransfer && event.dataTransfer.types ? Array.from(event.dataTransfer.types) : [];
+  return types.includes('Files') || types.includes('text/uri-list') || types.includes('text/plain');
+};
+window.addEventListener('dragenter', (event) => {
+  if (!hasPayload(event)) return;
+  event.preventDefault();
+  dragDepth += 1;
+  dropzone.hidden = false;
+});
+window.addEventListener('dragover', (event) => {
+  if (!hasPayload(event)) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'copy';
+});
+window.addEventListener('dragleave', (event) => {
+  if (!hasPayload(event)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dropzone.hidden = true;
+});
+window.addEventListener('drop', (event) => {
+  if (!hasPayload(event)) return;
+  event.preventDefault();
+  dragDepth = 0;
+  dropzone.hidden = true;
+  const transfer = event.dataTransfer;
+  if (transfer.files && transfer.files.length) {
+    addLocalFiles(transfer.files);
+    switchView('files');
+    return;
+  }
+  const text = (transfer.getData('text/uri-list') || transfer.getData('text/plain') || '').split(/\r?\n/).find((line) => line && !line.startsWith('#'));
+  if (text) {
+    switchView('home');
+    urlInput.value = text.trim();
+    urlInput.focus();
+    startDownload(text.trim());
+  }
+});
+
+/* -------------------------------------------------------------------- boot */
+function applySettings() {
+  document.body.classList.toggle('low-power', settings.lowPower);
+  document.body.classList.toggle('reduce-motion', settings.reduceMotion);
+  buildVoid();
+  for (const wave of waves) {
+    wave.drawnStatic = false;
+    wave.w = 0;
+    wave.resize();
+  }
+  applyLanguage();
+  renderSettings();
+  renderSearch();
+}
+
+async function init() {
+  resizeVoid();
+  window.addEventListener('resize', debounce(() => { resizeVoid(); }, 180));
+  await loadFilesFromDb();
+  applySettings();
+  renderChips();
+  renderFileLists();
+  syncCounts();
+  switchView('home');
+  const homeBtn = $('.dock-btn[data-nav="home"]');
+  if (homeBtn) homeBtn.setAttribute('aria-current', 'page');
+  requestAnimationFrame(loop);
+  window.__appReady = true;
+}
+
+init().catch((error) => { window.__appError = String((error && error.stack) || error); });
 </script>
 </body>
 </html>
