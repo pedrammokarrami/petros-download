@@ -341,6 +341,420 @@ async function resolveFilekeeper(target) {
   throw new Error("filekeeper did not hand out a direct link");
 }
 
+// File-hosting download pages: similar sites share the same pattern (a
+// token/countdown page that posts a form or links the file from script), so
+// the resolver tries three things in order and learns what worked:
+//   1. a rule this host taught before (hosts.json)
+//   2. a generic token-form attempt (XFileSharing-style op=download2)
+//   3. AI from the Petros gateway (petros-ai-api), whose answer is stored as
+//      that host's rule for the next time. AI only runs when 1 and 2 miss,
+//      i.e. when a download would otherwise fail.
+const AI_URL = process.env.PETROS_AI_URL || "https://aipetros.xyz/v1/chat/completions";
+const AI_MODEL = process.env.PETROS_AI_MODEL || "petros-auto";
+const HOSTS_FILE = process.env.PETROS_HOSTS_FILE || path.join(__dirname, "hosts.json");
+
+function mediaUrlFor(direct) {
+  return "/petros-download/api/media?url=" + encodeURIComponent(direct);
+}
+
+function loadHosts() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(HOSTS_FILE, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveHost(host, rule) {
+  const db = loadHosts();
+  db[host] = { ...rule, learnedAt: Date.now() };
+  try {
+    fs.writeFileSync(HOSTS_FILE, JSON.stringify(db, null, 2));
+  } catch {
+    // A read-only hosts file never stops a download; the rule just is not kept.
+  }
+}
+
+function cookieHeaderFrom(response) {
+  return [].concat(response.headers["set-cookie"] || []).map((value) => String(value).split(";")[0]).join("; ");
+}
+
+function locationFrom(location, base) {
+  try {
+    return new URL(location, base).toString();
+  } catch {
+    return "";
+  }
+}
+
+function postForm(target, fields, cookies) {
+  const body = fields.toString();
+  const page = new URL(target);
+  return request(target, {
+    method: "POST",
+    headers: {
+      "User-Agent": BROWSER_UA,
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Content-Length": String(Buffer.byteLength(body)),
+      ...(cookies ? { Cookie: cookies } : {}),
+      Referer: target,
+      Origin: page.origin,
+    },
+    body,
+  });
+}
+
+function directFromHtml(html, base) {
+  const meta = /<meta[^>]+http-equiv=["']?refresh[^"']*["']?[^>]*content=["']\s*\d+\s*;\s*url=([^"']+)["']/i.exec(html || "");
+  if (meta) return locationFrom(meta[1].trim(), base);
+  const js = /(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']/i.exec(html || "");
+  if (js) return locationFrom(js[1], base);
+  return "";
+}
+
+function resolvePost(post, base) {
+  if (post.headers.location) return locationFrom(post.headers.location, base);
+  return directFromHtml(post.body || "", base);
+}
+
+function findFormTokens(html) {
+  const attrs = {};
+  for (const name of ["dl-token", "token", "code", "id", "rand", "referer", "method"]) {
+    const match = new RegExp(`data-${name}="([^"]*)"`).exec(html);
+    if (match) attrs[name.replace("-", "")] = match[1];
+  }
+  const inputs = {};
+  for (const tag of html.match(/<input\b[^>]*>/gi) || []) {
+    const name = attrOf(tag, "name");
+    if (!name) continue;
+    const type = (attrOf(tag, "type") || "hidden").toLowerCase();
+    if (type !== "hidden") continue;
+    inputs[name] = attrOf(tag, "value");
+  }
+  return { attrs, inputs };
+}
+
+async function tryGenericForm(target, html, cookies) {
+  const { attrs, inputs } = findFormTokens(html);
+  const fields = new URLSearchParams();
+  for (const [name, value] of Object.entries(inputs)) fields.set(name, value);
+  if (!fields.has("op")) fields.set("op", "download2");
+  if (!fields.has("down_direct")) fields.set("down_direct", "1");
+  if (!fields.has("id")) {
+    let fromQuery = "";
+    try {
+      fromQuery = new URL(target).searchParams.get("f") || "";
+    } catch {}
+    fields.set("id", attrs.code || attrs.id || fromQuery);
+  }
+  if (attrs.token && !fields.has("dl_token")) fields.set("dl_token", attrs.token);
+  if (attrs.rand && !fields.has("rand")) fields.set("rand", attrs.rand);
+  if (attrs.method && !fields.has("method_free")) fields.set("method_free", attrs.method);
+  if (attrs.referer && !fields.has("referer")) fields.set("referer", attrs.referer);
+  const post = await postForm(target, fields, cookies);
+  return resolvePost(post, target);
+}
+
+function pageSummary(html, target) {
+  const forms = [];
+  for (const form of (html.match(/<form\b[\s\S]*?<\/form>/gi) || []).slice(0, 6)) {
+    const tag = (/<form\b[^>]*>/i.exec(form) || [""])[0];
+    const inputs = [];
+    for (const input of (form.match(/<(?:input|button)\b[^>]*>/gi) || []).slice(0, 24)) {
+      const name = attrOf(input, "name");
+      if (!name) continue;
+      inputs.push({ name, type: attrOf(input, "type") || "text", value: attrOf(input, "value").slice(0, 120) });
+    }
+    forms.push({ action: attrOf(tag, "action") || target, method: (attrOf(tag, "method") || "GET").toUpperCase(), inputs });
+  }
+  const attributes = [];
+  for (const match of html.matchAll(/\b(data-[a-z0-9-]+)="([^"]{1,200})"/gi)) {
+    if (/token|code|rand|key|hash|method|referer/i.test(match[1])) attributes.push(match[1] + "=" + match[2]);
+    if (attributes.length >= 14) break;
+  }
+  const links = [];
+  for (const match of html.matchAll(/(?:href|src|action)="([^"]{1,300})"/gi)) {
+    if (/\.(rar|zip|7z|tar\.gz|tgz|iso|mp4|mkv|apk|exe|dmg|msi|deb|rpm|pdf|bin|img)(\?|$)/i.test(match[1]) || /download/i.test(match[1])) links.push(match[1]);
+    if (links.length >= 10) break;
+  }
+  const metas = [];
+  for (const match of html.matchAll(/<meta[^>]+http-equiv=["']?refresh[^>]*content=["']([^"']+)["']/gi)) metas.push(match[1]);
+  const scriptTargets = new Set();
+  for (const match of html.matchAll(/(?:fetch|open)\(\s*["']([^"']{1,200})["']/gi)) scriptTargets.add(match[1]);
+  return {
+    forms,
+    attributes,
+    links,
+    metas: metas.slice(0, 4),
+    scriptTargets: Array.from(scriptTargets).slice(0, 8),
+  };
+}
+
+function parsePlanJson(text) {
+  const cleaned = String(text || "").replace(/```(?:json)?/gi, "").trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("AI gave no JSON plan");
+  let plan;
+  try {
+    plan = JSON.parse(cleaned.slice(start, end + 1));
+  } catch {
+    throw new Error("AI plan was not valid JSON");
+  }
+  if (!plan || typeof plan !== "object" || !plan.mode) throw new Error("AI plan has no mode");
+  return plan;
+}
+
+async function askAiPlan(target, html) {
+  const summary = pageSummary(html, target);
+  const prompt = [
+    "A file-hosting download page did not give up its file link. Read the page summary and work out the next request that reaches the real file.",
+    "PAGE URL: " + target,
+    "PAGE SUMMARY: " + JSON.stringify(summary).slice(0, 6000),
+    'Answer with JSON only, one of:',
+    '{"mode":"post","url":"<page url>","fields":{"op":"download2","id":{"attr":"data-code"},"dl_token":{"attr":"data-dl-token"}},"reason":"..."}',
+    '{"mode":"get","url":"<full url with query>","reason":"..."}',
+    '{"mode":"direct","url":"<a link that is on the page>","reason":"..."}',
+    '{"mode":"none","reason":"..."}',
+    'Write a field value as {"attr":"data-..."} when it comes from an attribute of the page, {"param":"f"} when it comes from the query of the page URL, otherwise as a literal string.',
+    "Never invent a link that is not on the page.",
+  ].join("\n");
+  const body = JSON.stringify({
+    model: AI_MODEL,
+    temperature: 0,
+    max_tokens: 600,
+    messages: [
+      { role: "system", content: "You find the direct file link of file-hosting download pages. Answer with one JSON object only." },
+      { role: "user", content: prompt },
+    ],
+  });
+  const response = await request(AI_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer petros-download" },
+    body,
+  });
+  if (response.status >= 400) throw new Error("AI gateway HTTP " + response.status);
+  let payload;
+  try {
+    payload = JSON.parse(response.body);
+  } catch {
+    throw new Error("AI gateway returned invalid JSON");
+  }
+  const choice = payload && payload.choices && payload.choices[0];
+  const text = String((choice && choice.message && choice.message.content) || "");
+  return parsePlanJson(text);
+}
+
+function fieldValue(spec, html, target) {
+  if (typeof spec === "string") return spec;
+  if (spec && typeof spec === "object") {
+    if (spec.attr) {
+      const match = new RegExp(spec.attr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + '="([^"]*)"').exec(html);
+      return match ? match[1] : "";
+    }
+    if (spec.param) {
+      try {
+        return new URL(target).searchParams.get(spec.param) || "";
+      } catch {
+        return "";
+      }
+    }
+    if (spec.literal !== undefined) return String(spec.literal);
+  }
+  return "";
+}
+
+function learnFieldSpec(value, html, target) {
+  const attrRe = /\b([a-z0-9:-]+)="([^"]*)"/gi;
+  let match;
+  while ((match = attrRe.exec(html))) {
+    if (match[2] === value) return { attr: match[1] };
+  }
+  try {
+    for (const [key, val] of new URL(target).searchParams) {
+      if (key && val === value) return { param: key };
+    }
+  } catch {}
+  return { literal: value };
+}
+
+function buildFields(specs, html, target) {
+  const fields = new URLSearchParams();
+  for (const [name, spec] of Object.entries(specs || {})) {
+    const value = fieldValue(spec, html, target);
+    if (value !== "") fields.set(name, value);
+  }
+  return fields;
+}
+
+async function sendPlan(plan, ctx) {
+  const mode = String(plan.mode || "").toLowerCase();
+  const postUrl = locationFrom(plan.url || ctx.target, ctx.target);
+  const fields = buildFields(plan.fields, ctx.html, ctx.target);
+  const response =
+    mode === "get"
+      ? await request(postUrl + (postUrl.includes("?") ? "&" : "?") + fields.toString(), {
+          headers: { "User-Agent": BROWSER_UA, ...(ctx.cookies ? { Cookie: ctx.cookies } : {}), Referer: ctx.target },
+        })
+      : await postForm(postUrl, fields, ctx.cookies);
+  return resolvePost(response, postUrl);
+}
+
+async function probeDirect(url) {
+  return new Promise((resolve) => {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return resolve(false);
+    }
+    const client = parsed.protocol === "http:" ? http : https;
+    const req = client.request(parsed, { method: "GET", headers: { "User-Agent": BROWSER_UA, Range: "bytes=0-0" } }, (response) => {
+      const status = response.statusCode || 0;
+      const type = String(response.headers["content-type"] || "");
+      const isFile = status === 206 || (status === 200 && Boolean(response.headers["content-length"]) && !/html/i.test(type));
+      resolve(isFile);
+      response.resume();
+      req.destroy();
+    });
+    req.on("error", () => resolve(false));
+    req.setTimeout(15000, () => {
+      req.destroy();
+      resolve(false);
+    });
+    req.end();
+  });
+}
+
+function learnRule(ctx, plan) {
+  const mode = String(plan.mode || "").toLowerCase();
+  if (mode !== "post" && mode !== "get") return;
+  const specs = {};
+  for (const [name, spec] of Object.entries(plan.fields || {})) {
+    if (typeof spec === "string") {
+      specs[name] = spec ? learnFieldSpec(spec, ctx.html, ctx.target) : { literal: "" };
+    } else if (spec && typeof spec === "object") {
+      if (spec.attr || spec.param) specs[name] = spec;
+      else if (spec.literal !== undefined) specs[name] = { literal: String(spec.literal) };
+    }
+  }
+  saveHost(new URL(ctx.target).hostname.toLowerCase(), { mode, fields: specs });
+}
+
+async function resolveDownloadPage(target, forceAi) {
+  const page = await request(target, { headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml,*/*" } });
+  if (page.status >= 400) throw new Error(`page answered HTTP ${page.status}`);
+  const contentType = String(page.headers["content-type"] || "").toLowerCase();
+  const fileName = fileNameFromPage(page.body || "", target);
+  if (contentType && !/html|xml|text\/plain/i.test(contentType)) {
+    return { url: mediaUrlFor(target), filename: fileName };
+  }
+  const html = page.body || "";
+  const ctx = { target, html, cookies: cookieHeaderFrom(page) };
+  if (!forceAi) {
+    const rule = loadHosts()[new URL(target).hostname.toLowerCase()];
+    if (rule) {
+      try {
+        const direct = rule.mode === "get"
+          ? await sendPlan({ mode: "get", url: target, fields: rule.fields }, ctx)
+          : await sendPlan({ mode: "post", url: target, fields: rule.fields }, ctx);
+        if (direct) return { url: mediaUrlFor(direct), filename: fileName };
+      } catch {}
+    }
+    const generic = await tryGenericForm(target, html, ctx.cookies);
+    if (generic) return { url: mediaUrlFor(generic), filename: fileName };
+  }
+  const plan = await askAiPlan(target, html);
+  let result = null;
+  if (String(plan.mode).toLowerCase() === "direct" && plan.url) {
+    const direct = locationFrom(plan.url, target);
+    if (direct && (await probeDirect(direct))) result = direct;
+  } else if (String(plan.mode).toLowerCase() !== "none") {
+    result = await sendPlan(plan, ctx);
+  }
+  if (!result) throw new Error("no direct file link found on this page" + (plan && plan.reason ? ": " + plan.reason : ""));
+  learnRule(ctx, plan);
+  return { url: mediaUrlFor(result), filename: fileName };
+}
+
+function resolveWithYtdlp(target, timeoutMs = 120000) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      YTDLP,
+      ["-J", "--no-playlist", "--no-warnings", target],
+      { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error) {
+          const last = String(stderr || error.message).trim().split("\n").pop();
+          return reject(new Error("yt-dlp: " + last));
+        }
+        let info;
+        try {
+          info = JSON.parse(stdout);
+        } catch {
+          return reject(new Error("yt-dlp returned invalid JSON"));
+        }
+        const formats = info.formats || [];
+        const progressive = formats
+          .filter((f) => f.url && f.vcodec !== "none" && f.acodec !== "none")
+          .sort((a, b) => (b.height || 0) - (a.height || 0));
+        const hasVideo = formats.some((f) => f.url && f.vcodec !== "none" && f.acodec === "none");
+        const hasAudio = formats.some((f) => f.url && f.vcodec === "none" && f.acodec !== "none");
+        const title =
+          String(info.title || "video")
+            .replace(/[\\/:*?"<>|]+/g, " ")
+            .trim()
+            .slice(0, 80) || "video";
+
+        if (hasVideo && hasAudio && FFMPEG) {
+          const job = startJob(target, title);
+          return resolve({
+            url: `/petros-download/api/merged?id=${job.id}`,
+            status: `/petros-download/api/status?id=${job.id}`,
+            filename: `${title}.mkv`,
+          });
+        }
+        if (progressive.length) {
+          const pick = progressive[0];
+          return resolve({
+            url: "/petros-download/api/media?url=" + encodeURIComponent(pick.url),
+            filename: `${title}.${pick.ext || info.ext || "mp4"}`,
+          });
+        }
+        const audioOnly = formats
+          .filter((f) => f.url && f.vcodec === "none" && f.acodec !== "none")
+          .sort((a, b) => (b.filesize || b.filesize_approx || 0) - (a.filesize || a.filesize_approx || 0));
+        if (audioOnly.length) {
+          return resolve({
+            url: "/petros-download/api/media?url=" + encodeURIComponent(audioOnly[0].url),
+            filename: `${title}.${audioOnly[0].ext || "m4a"}`,
+          });
+        }
+        reject(new Error("yt-dlp returned no downloadable format"));
+      },
+    );
+  });
+}
+
+async function resolveAny(target, wantAi) {
+  const host = new URL(target).hostname.toLowerCase();
+  if (/(^|\.)(youtube\.com|youtu\.be)$/i.test(host)) return resolveWithYtdlp(target);
+  if (/(^|\.)filekeeper\.net$/.test(host) && !wantAi) return resolveFilekeeper(target);
+  let pageError = null;
+  try {
+    return await resolveDownloadPage(target, wantAi);
+  } catch (error) {
+    pageError = error;
+  }
+  if (!wantAi) {
+    try {
+      return await resolveWithYtdlp(target, 45000);
+    } catch {}
+  }
+  throw pageError;
+}
+
 http
   .createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
@@ -364,73 +778,16 @@ http
       job.promise.then(answer);
       return;
     }
+    if (url.pathname === "/hosts") {
+      return send(res, 200, { hosts: Object.keys(loadHosts()) });
+    }
     if (url.pathname !== "/resolve") return send(res, 404, { error: "not found" });
     const target = url.searchParams.get("url") || "";
     if (!/^https?:\/\//i.test(target)) return send(res, 400, { error: "url required" });
+    const wantAi = url.searchParams.get("ai") === "1";
 
-    let host = "";
-    try {
-      host = new URL(target).hostname.toLowerCase();
-    } catch {}
-    if (/(^|\.)filekeeper\.net$/.test(host)) {
-      return resolveFilekeeper(target)
-        .then((media) => send(res, 200, media))
-        .catch((error) => send(res, 502, { error: String(error.message || error) }));
-    }
-
-    execFile(
-      YTDLP,
-      ["-J", "--no-playlist", "--no-warnings", target],
-      { timeout: 120000, maxBuffer: 64 * 1024 * 1024 },
-      (error, stdout, stderr) => {
-        if (error) {
-          const last = String(stderr || error.message).trim().split("\n").pop();
-          return send(res, 502, { error: "yt-dlp: " + last });
-        }
-        let info;
-        try {
-          info = JSON.parse(stdout);
-        } catch {
-          return send(res, 502, { error: "yt-dlp returned invalid JSON" });
-        }
-        const formats = info.formats || [];
-        const progressive = formats
-          .filter((f) => f.url && f.vcodec !== "none" && f.acodec !== "none")
-          .sort((a, b) => (b.height || 0) - (a.height || 0));
-        const hasVideo = formats.some((f) => f.url && f.vcodec !== "none" && f.acodec === "none");
-        const hasAudio = formats.some((f) => f.url && f.vcodec === "none" && f.acodec !== "none");
-        const title =
-          String(info.title || "video")
-            .replace(/[\\/:*?"<>|]+/g, " ")
-            .trim()
-            .slice(0, 80) || "video";
-
-        if (hasVideo && hasAudio && FFMPEG) {
-          const job = startJob(target, title);
-          return send(res, 200, {
-            url: `/petros-download/api/merged?id=${job.id}`,
-            status: `/petros-download/api/status?id=${job.id}`,
-            filename: `${title}.mkv`,
-          });
-        }
-        if (progressive.length) {
-          const pick = progressive[0];
-          return send(res, 200, {
-            url: "/petros-download/api/media?url=" + encodeURIComponent(pick.url),
-            filename: `${title}.${pick.ext || info.ext || "mp4"}`,
-          });
-        }
-        const audioOnly = formats
-          .filter((f) => f.url && f.vcodec === "none" && f.acodec !== "none")
-          .sort((a, b) => (b.filesize || b.filesize_approx || 0) - (a.filesize || a.filesize_approx || 0));
-        if (audioOnly.length) {
-          return send(res, 200, {
-            url: "/petros-download/api/media?url=" + encodeURIComponent(audioOnly[0].url),
-            filename: `${title}.${audioOnly[0].ext || "m4a"}`,
-          });
-        }
-        send(res, 422, { error: "yt-dlp returned no downloadable format" });
-      },
-    );
+    return resolveAny(target, wantAi)
+      .then((media) => send(res, 200, media))
+      .catch((error) => send(res, 502, { error: String(error.message || error) }));
   })
   .listen(PORT, "127.0.0.1", () => console.log(`petros-download resolver on ${PORT}`));
