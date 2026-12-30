@@ -665,6 +665,31 @@ async function probeDirect(url) {
   return "";
 }
 
+// The same walk, reported hop by hop, for /probe: which status each URL
+// answered and where it pointed.
+async function probeChain(url) {
+  const hops = [];
+  let current = url;
+  for (let hop = 0; hop < 6; hop += 1) {
+    const head = await rangedHead(current);
+    hops.push({
+      url: current.slice(0, 160),
+      status: head ? head.status : 0,
+      type: head ? head.type.slice(0, 60) : "",
+      length: head ? head.length : "",
+      location: head ? head.location.slice(0, 160) : "",
+    });
+    if (!head) break;
+    if ([301, 302, 303, 307, 308].includes(head.status) && head.location) {
+      current = locationFrom(head.location, current);
+      if (!current) break;
+      continue;
+    }
+    break;
+  }
+  return hops;
+}
+
 function learnRule(ctx, plan) {
   const mode = String(plan.mode || "").toLowerCase();
   if (mode !== "post" && mode !== "get") return;
@@ -1021,6 +1046,13 @@ http
       const counts = {};
       for (const [, how] of FMHY_HOSTS) counts[how] = (counts[how] || 0) + 1;
       return send(res, 200, { total: FMHY_HOSTS.length, counts, sites: FMHY_HOSTS.map(([host, how]) => ({ host, how })) });
+    }
+    if (url.pathname === "/probe") {
+      const target = url.searchParams.get("url") || "";
+      if (!/^https?:\/\//i.test(target)) return send(res, 400, { error: "url required" });
+      return probeChain(target)
+        .then((hops) => send(res, 200, { hops, direct: probeDirect(target) ? true : false }))
+        .catch((error) => send(res, 200, { error: String(error.message || error) }));
     }
     if (url.pathname !== "/resolve") return send(res, 404, { error: "not found" });
     const target = url.searchParams.get("url") || "";
