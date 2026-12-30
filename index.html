@@ -1510,6 +1510,75 @@
       inset 0 -5px 10px rgba(0, 0, 0, 0.45);
   }
 </style>
+<style id="petros-art-apps">
+  /* ============================================================
+     PETROS-ART — the native-apps sheet is a wall of round 3D logo
+     buttons: no copy anywhere, each button downloads that platform.
+     ============================================================ */
+  .platforms-panel { padding: 48px 18px 24px; gap: 0; }
+  .platforms-head, .platforms-note { display: none; }
+  .platforms-close { position: absolute; top: 14px; inset-inline-end: 14px; width: 38px; height: 38px; border-radius: 50%; z-index: 2; }
+
+  .platforms-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 14px; justify-items: center; padding: 6px 0 4px; }
+  .platforms-list .platform-card,
+  .platforms-list .platform-card:first-child {
+    grid-column: auto;
+    position: relative; display: grid; place-items: center;
+    width: clamp(78px, 23vw, 96px); height: auto; aspect-ratio: 1; margin: 0; padding: 0;
+    border-radius: 50%; text-decoration: none; cursor: pointer;
+    opacity: 1; transform: none;
+    border: 1px solid rgba(235, 212, 178, 0.34);
+    background:
+      radial-gradient(circle at 34% 24%, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 48%),
+      radial-gradient(circle at 50% 118%, rgba(216, 155, 72, 0.22), transparent 60%),
+      linear-gradient(180deg, rgba(52, 52, 60, 0.94), rgba(13, 14, 18, 0.98));
+    box-shadow:
+      inset 0 2px 1px rgba(255, 255, 255, 0.2),
+      inset 0 -10px 18px rgba(0, 0, 0, 0.6),
+      0 18px 28px rgba(0, 0, 0, 0.6),
+      0 4px 8px rgba(0, 0, 0, 0.55),
+      0 0 20px rgba(216, 155, 72, 0.16);
+    transition: transform 160ms cubic-bezier(0.2, 0.85, 0.25, 1), box-shadow 200ms ease, filter 200ms ease;
+  }
+  .platforms-list .platform-card:hover {
+    filter: brightness(1.06);
+    transform: translateY(-4px) scale(1.05);
+    box-shadow:
+      inset 0 2px 1px rgba(255, 255, 255, 0.26),
+      inset 0 -10px 18px rgba(0, 0, 0, 0.55),
+      0 22px 32px rgba(0, 0, 0, 0.62),
+      0 6px 10px rgba(0, 0, 0, 0.5),
+      0 0 22px rgba(216, 155, 72, 0.3);
+  }
+  .platforms-list .platform-card:active {
+    transform: translateY(1px) scale(0.96);
+    box-shadow:
+      inset 0 3px 8px rgba(0, 0, 0, 0.65),
+      inset 0 -6px 12px rgba(0, 0, 0, 0.5),
+      0 8px 14px rgba(0, 0, 0, 0.55),
+      0 0 14px rgba(216, 155, 72, 0.14);
+  }
+  .platforms-list .platform-card:focus-visible { outline: 2px solid rgba(242, 190, 107, 0.75); outline-offset: 4px; }
+  .platforms-list .platform-card[aria-disabled="true"] { opacity: 0.55; filter: saturate(0.35); }
+  /* entrance without a forwards fill, so hover and press transforms keep working */
+  .platforms-layer.open .platforms-list .platform-card {
+    animation: platformIn 480ms cubic-bezier(0.2, 0.85, 0.25, 1) calc(var(--i, 0) * 45ms + 70ms) backwards;
+  }
+  body.reduce-motion .platforms-layer.open .platforms-list .platform-card { animation: fadeIn 180ms ease calc(var(--i, 0) * 25ms) backwards; }
+
+  .platforms-list .platform-icon {
+    width: auto; height: auto; border-radius: 0; background: none; box-shadow: none;
+    display: grid; place-items: center; color: var(--accent-amber-bright);
+  }
+  .platforms-list .platform-icon svg { width: 36px; height: 36px; filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.6)); }
+  .platforms-list .platform-card[data-platform="web"] .platform-icon { color: #86d5ff; }
+  .platforms-list .platform-card[data-platform="windows"] .platform-icon { color: #8ec4ff; }
+  .platforms-list .platform-card[data-platform="linux"] .platform-icon { color: #ffd58a; }
+  .platforms-list .platform-card[data-platform="macos"] .platform-icon,
+  .platforms-list .platform-card[data-platform="ios"] .platform-icon { color: #eef4fb; }
+  .platforms-list .platform-card[data-platform="android"] .platform-icon,
+  .platforms-list .platform-card[data-platform="androidtv"] .platform-icon { color: #7df2bf; }
+</style>
 </head>
 <body>
 <canvas id="void" aria-hidden="true"></canvas>
@@ -1695,94 +1764,31 @@
 <div class="platforms-layer" id="platformsLayer" hidden>
   <div class="platforms-backdrop" id="platformsBackdrop"></div>
   <section class="platforms-panel glass" id="platformsPanel" role="dialog" aria-modal="true" aria-labelledby="platformsTitle" tabindex="-1">
-    <header class="platforms-head">
-      <div class="platforms-heading">
-        <span class="platforms-kicker" data-i18n="platformsKicker"></span>
-        <h2 id="platformsTitle" data-i18n="platformsTitle"></h2>
-        <p class="platforms-sub" data-i18n="platformsSub"></p>
-      </div>
-      <button type="button" class="icon-btn platforms-close" id="platformsClose" data-i18n-aria="platformsClose"></button>
-    </header>
+    <h2 id="platformsTitle" class="sr-only" data-i18n="platformsTitle"></h2>
+    <button type="button" class="icon-btn platforms-close" id="platformsClose" data-i18n-aria="platformsClose"></button>
     <div class="platforms-list" id="platformsList">
-      <article class="platform-card" data-platform="web" style="--i:0">
+      <a class="platform-card" data-platform="web" href="./" target="_blank" rel="noopener" data-i18n-aria="platform_web" style="--i:0">
         <span class="platform-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M3.8 12h16.4M12 3.8c3 3.4 3 12.9 0 16.4M12 3.8c-3 3.4-3 12.9 0 16.4"/></svg></span>
-        <div class="platform-meta">
-          <div class="platform-name-row"><h3 data-i18n="platform_web"></h3><span class="platform-tech" dir="ltr">Web</span></div>
-          <p class="platform-desc" data-i18n="platform_web_desc"></p>
-        </div>
-        <a class="platform-download" href="./" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M18 14.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4.5"/></svg>
-          <span class="platform-download-label" data-i18n="open"></span>
-        </a>
-      </article>
-      <article class="platform-card" data-platform="windows" data-asset="petros-download-windows-x64.zip" style="--i:1">
+      </a>
+      <a class="platform-card" data-platform="windows" data-asset="petros-download-windows-x64.zip" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-windows-x64.zip" target="_blank" rel="noopener" download aria-disabled="true" data-i18n-aria="platform_windows" style="--i:1">
         <span class="platform-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M4 6.2l7-1v6.1H4zM13 5l7-1v7.3h-7zM4 13.3h7v5.9l-7-1zM13 13.3h7v7.1l-7-1z"/></svg></span>
-        <div class="platform-meta">
-          <div class="platform-name-row"><h3 data-i18n="platform_windows"></h3><span class="platform-tech" dir="ltr">C++</span></div>
-          <p class="platform-desc" data-i18n="platform_windows_desc"></p>
-        </div>
-        <a class="platform-download" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-windows-x64.zip" target="_blank" rel="noopener" download aria-disabled="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10M8 11l4 4 4-4M5 19h14"/></svg>
-          <span class="platform-download-label" data-i18n="download"></span>
-        </a>
-      </article>
-      <article class="platform-card" data-platform="linux" data-asset="petros-download-linux-x64.tar.gz" style="--i:2">
+      </a>
+      <a class="platform-card" data-platform="linux" data-asset="petros-download-linux-x64.tar.gz" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-linux-x64.tar.gz" target="_blank" rel="noopener" download aria-disabled="true" data-i18n-aria="platform_linux" style="--i:2">
         <span class="platform-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2.6"/><path d="M7.5 10l3 2.5-3 2.5M13.5 15h3.5"/></svg></span>
-        <div class="platform-meta">
-          <div class="platform-name-row"><h3 data-i18n="platform_linux"></h3><span class="platform-tech" dir="ltr">C++</span></div>
-          <p class="platform-desc" data-i18n="platform_linux_desc"></p>
-        </div>
-        <a class="platform-download" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-linux-x64.tar.gz" target="_blank" rel="noopener" download aria-disabled="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10M8 11l4 4 4-4M5 19h14"/></svg>
-          <span class="platform-download-label" data-i18n="download"></span>
-        </a>
-      </article>
-      <article class="platform-card" data-platform="macos" data-asset="petros-download-macos.zip" style="--i:3">
+      </a>
+      <a class="platform-card" data-platform="macos" data-asset="petros-download-macos.zip" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-macos.zip" target="_blank" rel="noopener" download aria-disabled="true" data-i18n-aria="platform_macos" style="--i:3">
         <span class="platform-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4.5" width="16" height="11" rx="2.2"/><path d="M2.5 18.5h19M9.5 21h5"/></svg></span>
-        <div class="platform-meta">
-          <div class="platform-name-row"><h3 data-i18n="platform_macos"></h3><span class="platform-tech" dir="ltr">Swift</span></div>
-          <p class="platform-desc" data-i18n="platform_macos_desc"></p>
-        </div>
-        <a class="platform-download" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-macos.zip" target="_blank" rel="noopener" download aria-disabled="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10M8 11l4 4 4-4M5 19h14"/></svg>
-          <span class="platform-download-label" data-i18n="download"></span>
-        </a>
-      </article>
-      <article class="platform-card" data-platform="android" data-asset="petros-download-android.apk" style="--i:4">
+      </a>
+      <a class="platform-card" data-platform="android" data-asset="petros-download-android.apk" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-android.apk" target="_blank" rel="noopener" download aria-disabled="true" data-i18n-aria="platform_android" style="--i:4">
         <span class="platform-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="8.5" width="13" height="9.5" rx="3"/><path d="M8.2 8.5L6.8 5.8M15.8 8.5l1.4-2.7M9 12h.01M15 12h.01M8.5 18v2M15.5 18v2"/></svg></span>
-        <div class="platform-meta">
-          <div class="platform-name-row"><h3 data-i18n="platform_android"></h3><span class="platform-tech" dir="ltr">Kotlin</span></div>
-          <p class="platform-desc" data-i18n="platform_android_desc"></p>
-        </div>
-        <a class="platform-download" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-android.apk" target="_blank" rel="noopener" download aria-disabled="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10M8 11l4 4 4-4M5 19h14"/></svg>
-          <span class="platform-download-label" data-i18n="download"></span>
-        </a>
-      </article>
-      <article class="platform-card" data-platform="androidtv" data-asset="petros-download-android-tv.apk" style="--i:5">
+      </a>
+      <a class="platform-card" data-platform="androidtv" data-asset="petros-download-android-tv.apk" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-android-tv.apk" target="_blank" rel="noopener" download aria-disabled="true" data-i18n-aria="platform_androidtv" style="--i:5">
         <span class="platform-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="11.5" rx="2"/><path d="M8 20h8M12 16.5V20"/></svg></span>
-        <div class="platform-meta">
-          <div class="platform-name-row"><h3 data-i18n="platform_androidtv"></h3><span class="platform-tech" dir="ltr">Kotlin</span></div>
-          <p class="platform-desc" data-i18n="platform_androidtv_desc"></p>
-        </div>
-        <a class="platform-download" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-android-tv.apk" target="_blank" rel="noopener" download aria-disabled="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10M8 11l4 4 4-4M5 19h14"/></svg>
-          <span class="platform-download-label" data-i18n="download"></span>
-        </a>
-      </article>
-      <article class="platform-card" data-platform="ios" data-asset="petros-download-ios.ipa" style="--i:6">
+      </a>
+      <a class="platform-card" data-platform="ios" data-asset="petros-download-ios.ipa" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-ios.ipa" target="_blank" rel="noopener" download aria-disabled="true" data-i18n-aria="platform_ios" style="--i:6">
         <span class="platform-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.6"/><path d="M10.8 18.4h2.4"/></svg></span>
-        <div class="platform-meta">
-          <div class="platform-name-row"><h3 data-i18n="platform_ios"></h3><span class="platform-tech" dir="ltr">Swift</span></div>
-          <p class="platform-desc" data-i18n="platform_ios_desc"></p>
-        </div>
-        <a class="platform-download" href="https://github.com/pedrammokarrami/petros-download/releases/latest/download/petros-download-ios.ipa" target="_blank" rel="noopener" download aria-disabled="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10M8 11l4 4 4-4M5 19h14"/></svg>
-          <span class="platform-download-label" data-i18n="download"></span>
-        </a>
-      </article>
+      </a>
     </div>
-    <p class="platforms-note" data-i18n="platformsNote"></p>
   </section>
 </div>
 
@@ -3357,8 +3363,9 @@ async function refreshPlatforms() {
   if (platformsChecking) return platformsChecking;
   platformsChecking = (async () => {
     const cards = $$('.platform-card[data-asset]');
+    const linkOf = (card) => card.querySelector('.platform-download') || card;
     const enable = (card) => {
-      const link = card.querySelector('.platform-download');
+      const link = linkOf(card);
       link.removeAttribute('aria-disabled');
       card.dataset.ready = 'true';
     };
@@ -3368,7 +3375,7 @@ async function refreshPlatforms() {
         cache: 'no-store',
       });
       if (response.status === 404) {
-        for (const card of cards) card.querySelector('.platform-download').setAttribute('aria-disabled', 'true');
+        for (const card of cards) linkOf(card).setAttribute('aria-disabled', 'true');
         platformsChecked = true;
         return;
       }
@@ -3377,7 +3384,7 @@ async function refreshPlatforms() {
       const assets = new Map((release.assets || []).map((asset) => [asset.name, asset]));
       for (const card of cards) {
         const asset = assets.get(card.dataset.asset);
-        const link = card.querySelector('.platform-download');
+        const link = linkOf(card);
         if (asset) {
           link.href = asset.browser_download_url;
           enable(card);
@@ -3449,7 +3456,7 @@ document.addEventListener('keydown', (event) => {
     }
   }
 });
-for (const link of $$('.platform-card[data-asset] .platform-download')) {
+for (const link of $$('.platform-card')) {
   link.addEventListener('click', (event) => {
     if (link.getAttribute('aria-disabled') === 'true') {
       event.preventDefault();
