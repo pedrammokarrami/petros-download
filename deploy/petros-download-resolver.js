@@ -268,10 +268,16 @@ function attrOf(tag, name) {
 }
 
 function fileNameFromPage(html, target) {
-  const heading = ((/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html) || [])[1] || "").replace(/<[^>]+>/g, " ").trim();
-  const title = (/<title>([^<]*)<\/title>/.exec(html) || [])[1] || "";
   const pattern = /([^\\/:*?"<>|]+\.(?:rar|zip|7z|tar|gz|bz2|xz|zst|iso|img|apk|exe|msi|deb|rpm|dmg|ipa|mp4|mkv|webm|pdf|bin))/i;
-  for (const text of [heading, title]) {
+  const byId = /id="dl-filename"[^>]*>([\s\S]*?)</.exec(html);
+  const sources = [
+    byId ? byId[1] : "",
+    (/\btitle="([^"]+)"/.exec(html) || [])[1] || "",
+    (/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html) || [])[1] || "",
+    (/<title>([^<]*)<\/title>/.exec(html) || [])[1] || "",
+  ];
+  for (const raw of sources) {
+    const text = raw.replace(/<[^>]+>/g, " ").trim();
     const match = pattern.exec(text);
     if (match) return match[1].trim();
   }
