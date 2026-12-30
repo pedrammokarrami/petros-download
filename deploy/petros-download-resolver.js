@@ -376,6 +376,15 @@ function saveHost(host, rule) {
   }
 }
 
+function deleteHost(host) {
+  const db = loadHosts();
+  if (!(host in db)) return;
+  delete db[host];
+  try {
+    fs.writeFileSync(HOSTS_FILE, JSON.stringify(db, null, 2));
+  } catch {}
+}
+
 function cookieHeaderFrom(response) {
   return [].concat(response.headers["set-cookie"] || []).map((value) => String(value).split(";")[0]).join("; ");
 }
@@ -518,7 +527,8 @@ async function askAiPlan(target, html) {
     '{"mode":"direct","url":"<a link that is on the page>","reason":"..."}',
     '{"mode":"none","reason":"..."}',
     'Write a field value as {"attr":"data-..."} when it comes from an attribute of the page, {"param":"f"} when it comes from the query of the page URL, otherwise as a literal string.',
-    "Never invent a link that is not on the page.",
+    "These pages usually answer a 302 to the real file after a POST back to the same page carries the token it printed (op=download2, id, dl_token, down_direct=1), so prefer mode post when the page has a token attribute or a form.",
+    "Never invent a link that is not on the page; a link to another HTML page is not the file.",
   ].join("\n");
   const body = JSON.stringify({
     model: AI_MODEL,
@@ -651,31 +661,40 @@ async function resolveDownloadPage(target, forceAi) {
     return { url: mediaUrlFor(target), filename: fileName };
   }
   const html = page.body || "";
+  const host = new URL(target).hostname.toLowerCase();
   const ctx = { target, html, cookies: cookieHeaderFrom(page) };
+  // A link only counts when a ranged request comes back with real file bytes,
+  // so an HTML page (or an expired link) is never handed to the downloader.
+  const validate = async (direct) => (direct && (await probeDirect(direct)) ? direct : "");
   if (!forceAi) {
-    const rule = loadHosts()[new URL(target).hostname.toLowerCase()];
+    const rule = loadHosts()[host];
     if (rule) {
       try {
-        const direct = rule.mode === "get"
+        const planned = rule.mode === "get"
           ? await sendPlan({ mode: "get", url: target, fields: rule.fields }, ctx)
           : await sendPlan({ mode: "post", url: target, fields: rule.fields }, ctx);
+        const direct = await validate(planned);
         if (direct) return { url: mediaUrlFor(direct), filename: fileName };
+        deleteHost(host);
       } catch {}
     }
-    const generic = await tryGenericForm(target, html, ctx.cookies);
+    const generic = await validate(await tryGenericForm(target, html, ctx.cookies));
     if (generic) return { url: mediaUrlFor(generic), filename: fileName };
   }
   const plan = await askAiPlan(target, html);
-  let result = null;
-  if (String(plan.mode).toLowerCase() === "direct" && plan.url) {
-    const direct = locationFrom(plan.url, target);
-    if (direct && (await probeDirect(direct))) result = direct;
-  } else if (String(plan.mode).toLowerCase() !== "none") {
-    result = await sendPlan(plan, ctx);
+  const mode = String(plan.mode || "").toLowerCase();
+  let direct = "";
+  if (mode === "direct" && plan.url) direct = await validate(locationFrom(plan.url, target));
+  else if (mode !== "none") direct = await validate(await sendPlan(plan, ctx));
+  if (direct) {
+    if (mode !== "direct") learnRule(ctx, plan);
+    return { url: mediaUrlFor(direct), filename: fileName };
   }
-  if (!result) throw new Error("no direct file link found on this page" + (plan && plan.reason ? ": " + plan.reason : ""));
-  learnRule(ctx, plan);
-  return { url: mediaUrlFor(result), filename: fileName };
+  if (forceAi) {
+    const generic = await validate(await tryGenericForm(target, html, ctx.cookies));
+    if (generic) return { url: mediaUrlFor(generic), filename: fileName };
+  }
+  throw new Error("no direct file link found on this page" + (plan && plan.reason ? ": " + plan.reason : ""));
 }
 
 function resolveWithYtdlp(target, timeoutMs = 120000) {
