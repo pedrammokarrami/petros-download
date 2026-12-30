@@ -10,6 +10,10 @@
 // GET /status?id=...    -> progress of a /merged job: state, pct, size, error.
 // GET /merged?id=...    -> serves the merged file with Range support once the
 //                          job is ready (waits for it if it is still running).
+// GET /resolve?url=...  also understands file-host download pages
+//                          (filekeeper.net): the page is read, its token is
+//                          posted back as the page's own button does, and the
+//                          302 it answers points at the real file.
 const http = require("http");
 const https = require("https");
 const fs = require("fs");
@@ -224,6 +228,113 @@ setInterval(() => {
   }
 }, 15 * 60 * 1000).unref();
 
+// Download pages such as filekeeper.net serve no file at their own URL: the
+// page runs a countdown, then posts a form back to itself
+// (op=download2 with the data-dl-token it was handed) and that POST answers a
+// 302 to the real file, on another host. This does the same two steps.
+const BROWSER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+function request(target, options = {}) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(target);
+    } catch {
+      return reject(new Error("bad url"));
+    }
+    const client = parsed.protocol === "http:" ? http : https;
+    const req = client.request(parsed, { method: options.method || "GET", headers: options.headers || {} }, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () =>
+        resolve({
+          status: response.statusCode || 0,
+          headers: response.headers,
+          body: Buffer.concat(chunks).toString("utf8"),
+        }),
+      );
+    });
+    req.on("error", reject);
+    req.setTimeout(30000, () => req.destroy(new Error("page timeout")));
+    if (options.body) req.write(options.body);
+    req.end();
+  });
+}
+
+function attrOf(tag, name) {
+  const match = new RegExp(name + '="([^"]*)"').exec(tag);
+  return match ? match[1] : "";
+}
+
+function fileNameFromPage(html, target) {
+  const heading = ((/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html) || [])[1] || "").replace(/<[^>]+>/g, " ").trim();
+  const title = (/<title>([^<]*)<\/title>/.exec(html) || [])[1] || "";
+  const pattern = /([^\\/:*?"<>|]+\.(?:rar|zip|7z|tar|gz|bz2|xz|zst|iso|img|apk|exe|msi|deb|rpm|dmg|ipa|mp4|mkv|webm|pdf|bin))/i;
+  for (const text of [heading, title]) {
+    const match = pattern.exec(text);
+    if (match) return match[1].trim();
+  }
+  try {
+    const fromQuery = new URL(target).searchParams.get("f");
+    if (fromQuery) return fromQuery;
+  } catch {}
+  return "download";
+}
+
+async function resolveFilekeeper(target) {
+  const pageUrl = new URL(target);
+  let cookies = "";
+  let fileName = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    // The countdown is client-side only, so the token can be posted at once;
+    // if the page wants a newer one, a fresh page after the wait is tried.
+    if (attempt > 0) await new Promise((done) => setTimeout(done, 5500));
+    const page = await request(target, {
+      headers: { "User-Agent": BROWSER_UA, Accept: "text/html", ...(cookies ? { Cookie: cookies } : {}) },
+    });
+    if (page.status !== 200) throw new Error(`filekeeper answered HTTP ${page.status}`);
+    const fresh = [].concat(page.headers["set-cookie"] || []).map((cookie) => String(cookie).split(";")[0]).join("; ");
+    if (fresh) cookies = fresh;
+    const html = page.body;
+    if (!fileName) fileName = fileNameFromPage(html, target);
+    const anchor = html.indexOf("data-dl-token");
+    if (anchor < 0) {
+      const notice = (/class="[^"]*(?:text-red|error)[^"]*"[^>]*>([^<]+)</i.exec(html) || [])[1];
+      if (notice) throw new Error("filekeeper: " + notice.trim());
+      continue;
+    }
+    const tag = html.slice(html.lastIndexOf("<", anchor), html.indexOf(">", anchor) + 1);
+    const fields = new URLSearchParams({
+      op: "download2",
+      id: attrOf(tag, "data-code"),
+      rand: attrOf(tag, "data-rand"),
+      dl_token: attrOf(tag, "data-dl-token"),
+      referer: attrOf(tag, "data-referer"),
+      method_free: attrOf(tag, "data-method") || "Free download",
+      down_direct: "1",
+    }).toString();
+    const post = await request(target, {
+      method: "POST",
+      headers: {
+        "User-Agent": BROWSER_UA,
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Content-Length": String(Buffer.byteLength(fields)),
+        ...(cookies ? { Cookie: cookies } : {}),
+        Referer: target,
+        Origin: pageUrl.origin,
+      },
+      body: fields,
+    });
+    const location = post.headers.location;
+    if (location) {
+      const direct = new URL(location, target).toString();
+      return { url: "/petros-download/api/media?url=" + encodeURIComponent(direct), filename: fileName };
+    }
+  }
+  throw new Error("filekeeper did not hand out a direct link");
+}
+
 http
   .createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
@@ -250,6 +361,16 @@ http
     if (url.pathname !== "/resolve") return send(res, 404, { error: "not found" });
     const target = url.searchParams.get("url") || "";
     if (!/^https?:\/\//i.test(target)) return send(res, 400, { error: "url required" });
+
+    let host = "";
+    try {
+      host = new URL(target).hostname.toLowerCase();
+    } catch {}
+    if (/(^|\.)filekeeper\.net$/.test(host)) {
+      return resolveFilekeeper(target)
+        .then((media) => send(res, 200, media))
+        .catch((error) => send(res, 502, { error: String(error.message || error) }));
+    }
 
     execFile(
       YTDLP,
