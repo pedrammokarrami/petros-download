@@ -11,9 +11,9 @@ int main() {
 #endif
     try {
         webview::webview window(true, nullptr);
-        window.set_title("Petros Download");
+        window.set_title("Petros Download 1.0");
         window.set_size(1180, 820, WEBVIEW_HINT_NONE);
-        window.set_size(420, 700, WEBVIEW_HINT_MIN);
+        window.set_size(380, 620, WEBVIEW_HINT_MIN);
         window.navigate("https://aipetros.xyz/petros-download/");
         window.run();
         return 0;
