@@ -463,6 +463,331 @@
   body.reduce-motion .platforms-layer.open .platform-card { animation: fadeIn 180ms ease calc(var(--i, 0) * 25ms) both; }
   body.reduce-motion .apps-chevron { transition: none; }
 </style>
+<style id="petros-art">
+  /* ============================================================
+     PETROS-ART unified design system — smoked glass + amber/champagne.
+     Every control shares ONE material: a dark smoked-glass body, a 1px
+     champagne-grey gradient edge and the same reflection logic. Only the
+     size and the warm amber light of the active state change by role
+     (primary / secondary / icon / pill / tab). Tokens below drive all of them.
+     ============================================================ */
+  :root {
+    color-scheme: dark;
+    --void: #0a0b0d;
+    --ink: #f4ecdc;
+    --muted: #b9ab93;
+    --faint: rgba(185, 171, 147, 0.55);
+    --amber: #ffb65c;
+    --amber-2: #ff9a3c;
+    --amber-soft: rgba(255, 182, 92, 0.22);
+    --amber-glow: rgba(255, 160, 70, 0.42);
+    --champagne: #ecd9b0;
+    --cyan: #45dcf0;
+    --emerald: #4fe3b4;
+    --coral: #ff776d;
+    --fx-fill-hi: rgba(54, 50, 45, 0.72);
+    --fx-fill-lo: rgba(13, 13, 15, 0.94);
+    --fx-fill-hi-warm: rgba(82, 66, 44, 0.74);
+    --fx-fill-lo-warm: rgba(22, 16, 8, 0.95);
+    --fx-edge-1: rgba(245, 227, 194, 0.46);
+    --fx-edge-2: rgba(128, 113, 90, 0.26);
+    --fx-edge-3: rgba(26, 24, 22, 0.72);
+    --fx-edge: linear-gradient(160deg, var(--fx-edge-1), var(--fx-edge-2) 44%, var(--fx-edge-3));
+    --fx-active-edge: linear-gradient(160deg, #ffe8bd, #ffb453 52%, rgba(120, 80, 30, 0.85));
+    --fx-shadow: inset 0 1px 0 rgba(255, 250, 240, 0.16), inset 0 -10px 20px rgba(0, 0, 0, 0.42), 0 10px 24px rgba(0, 0, 0, 0.55);
+    --fx-active-glow: 0 0 0 1px rgba(255, 190, 110, 0.55), 0 0 26px -2px rgba(255, 160, 70, 0.45), inset 0 1px 0 rgba(255, 246, 226, 0.28), inset 0 -10px 20px rgba(40, 20, 0, 0.4);
+    --glass-top: rgba(40, 38, 35, 0.66);
+    --glass-bot: rgba(11, 11, 13, 0.9);
+    --stroke: rgba(236, 217, 176, 0.14);
+  }
+  html, body {
+    background:
+      radial-gradient(120% 70% at 80% -12%, rgba(66, 55, 40, 0.5) 0%, rgba(16, 16, 18, 0) 58%),
+      radial-gradient(90% 60% at -10% 108%, rgba(38, 44, 52, 0.5) 0%, rgba(16, 16, 18, 0) 55%),
+      linear-gradient(180deg, #131417 0%, #0a0b0d 46%, #070809 100%);
+    background-attachment: fixed;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background: radial-gradient(120% 90% at 50% 40%, transparent 52%, rgba(0, 0, 0, 0.55) 100%);
+  }
+  #void { opacity: 0.5; }
+  button:focus-visible, input:focus-visible, [role="switch"]:focus-visible { outline: 2px solid rgba(255, 190, 110, 0.85); outline-offset: 2px; }
+
+  /* ---------------------------------------------------------------- header */
+  .brand-mark {
+    background: radial-gradient(circle at 34% 30%, #ffffff 0%, #d9f2ff 20%, #6fc9ff 44%, #2a5fa8 72%, #0d1b33 100%);
+    box-shadow: 0 0 22px rgba(255, 190, 110, 0.34), 0 0 12px rgba(90, 200, 255, 0.5), inset 0 0 10px rgba(255, 255, 255, 0.6);
+  }
+  .brand-mark::after { border-color: rgba(236, 217, 176, 0.38); box-shadow: inset 0 0 12px rgba(255, 190, 110, 0.22), 0 0 14px rgba(255, 190, 110, 0.25); }
+  .brand-name { color: #fdf7ea; text-shadow: 0 0 24px rgba(255, 190, 110, 0.28); }
+  .speed-pill {
+    border: 1px solid transparent;
+    background: linear-gradient(180deg, var(--fx-fill-hi), var(--fx-fill-lo)) padding-box, var(--fx-edge) border-box;
+    box-shadow: var(--fx-shadow);
+    color: #f0e2c6;
+  }
+  .speed-pill.live { color: #fff6e4; box-shadow: var(--fx-active-glow); }
+  .speed-dot { background: rgba(236, 217, 176, 0.5); }
+  .speed-pill.live .speed-dot { background: var(--amber); box-shadow: 0 0 12px var(--amber); animation: pulse 1.8s ease-in-out infinite; }
+
+  /* ------------------------------------------------------ glass + entrance */
+  .glass {
+    border-radius: 26px;
+    border: 1px solid transparent;
+    background: linear-gradient(180deg, var(--glass-top), var(--glass-bot)) padding-box, var(--fx-edge) border-box;
+    box-shadow: var(--fx-shadow);
+    backdrop-filter: blur(18px) saturate(125%);
+  }
+  .glass::before { background: linear-gradient(90deg, transparent, rgba(255, 236, 200, 0.5), transparent); }
+  .glass.enter::after {
+    background: linear-gradient(105deg, transparent 34%, rgba(255, 235, 200, 0.1) 47%, rgba(255, 236, 204, 0.22) 50%, rgba(255, 235, 200, 0.1) 53%, transparent 66%);
+  }
+  .enter { animation: enterArt 560ms cubic-bezier(0.2, 0.85, 0.25, 1) var(--d, 0ms) both; }
+  @keyframes enterArt {
+    from { opacity: 0; transform: var(--from, translate3d(0, 14px, 0)); filter: blur(4px); }
+    to { opacity: 1; transform: none; filter: none; }
+  }
+  body.reduce-motion .enter { animation: fadeIn 200ms ease var(--d, 0ms) both; }
+
+  /* ------------------------------------------- unified control material */
+  .icon-btn, .orb-btn, .chip, .apps-trigger, .seg button, .danger-btn,
+  .dock-btn .dock-ico, .platform-download {
+    border: 1px solid transparent;
+    background: linear-gradient(180deg, var(--fx-fill-hi), var(--fx-fill-lo)) padding-box, var(--fx-edge) border-box;
+    box-shadow: var(--fx-shadow);
+    color: #eadfc9;
+    transition: transform 150ms cubic-bezier(0.2, 0.85, 0.25, 1), box-shadow 200ms ease, color 200ms ease, filter 200ms ease;
+  }
+  .icon-btn { border-radius: 50%; width: 48px; height: 48px; color: #f3e6cf; }
+  .orb-btn { color: var(--c); }
+  .icon-btn:hover, .orb-btn:hover, .chip:hover, .apps-trigger:hover, .seg button:hover,
+  .danger-btn:hover, .dock-btn:hover .dock-ico, .platform-download:hover {
+    filter: brightness(1.1);
+    box-shadow: 0 0 0 1px rgba(255, 190, 110, 0.42), 0 0 22px -4px rgba(255, 165, 70, 0.35), var(--fx-shadow);
+  }
+  .icon-btn:active, .orb-btn:active, .chip:active, .apps-trigger:active, .seg button:active,
+  .danger-btn:active, .dock-btn:active .dock-ico, .platform-download:active { transform: scale(0.97); }
+
+  /* --------------------------------------------------------- command bar */
+  .command { margin-block-start: 16px; }
+  .frame { padding: 6px; border-radius: 32px; gap: 8px; }
+  #url, #searchInput { min-height: 52px; padding: 12px 18px; font-size: 15px; color: #f8f0e1; }
+  #url::placeholder, #searchInput::placeholder { color: rgba(214, 198, 170, 0.5); }
+  .frame:focus-within { box-shadow: 0 0 0 1px rgba(255, 190, 110, 0.55), 0 0 30px -4px rgba(255, 160, 70, 0.4), var(--fx-shadow); }
+  .add-wrap { margin-block: 18px 8px; }
+  .add-btn {
+    color: #fff4e2;
+    border: 1px solid transparent;
+    background: linear-gradient(180deg, rgba(62, 57, 50, 0.72), rgba(15, 15, 17, 0.93)) padding-box, var(--fx-active-edge) border-box;
+    box-shadow: 0 0 0 1px rgba(255, 190, 110, 0.4), 0 0 34px -4px rgba(255, 160, 70, 0.5), 0 0 26px -8px rgba(70, 200, 255, 0.4), inset 0 1px 0 rgba(255, 248, 232, 0.4), inset 0 -10px 20px rgba(40, 24, 0, 0.4);
+    text-shadow: 0 0 14px rgba(255, 214, 150, 0.6);
+  }
+  .add-btn::before { background: radial-gradient(closest-side, rgba(255, 170, 80, 0.3), transparent 72%); }
+  .add-btn:hover { filter: brightness(1.1); box-shadow: 0 0 0 1px rgba(255, 199, 128, 0.62), 0 0 46px -4px rgba(255, 165, 70, 0.6), inset 0 1px 0 rgba(255, 250, 238, 0.5), inset 0 -10px 20px rgba(40, 24, 0, 0.4); }
+  .add-btn:active { transform: scale(0.97); }
+  .add-btn .btn-arrow { width: 16px; height: 16px; opacity: 0.85; }
+  [dir="rtl"] .add-btn .btn-arrow { transform: scaleX(-1); }
+
+  /* --------------------------------------------------------------- panels */
+  .panel { padding: 0; }
+  .panel-head {
+    position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin: 0; min-height: 44px; padding: 0;
+  }
+  .panel-head::after {
+    content: ""; position: absolute; inset-inline: 0; top: 0; height: 1px; pointer-events: none;
+    background: linear-gradient(90deg, rgba(255, 236, 200, 0.3), rgba(255, 236, 200, 0.05) 62%, transparent);
+  }
+  .panel-head h2 {
+    margin: 0; padding: 11px 22px 12px; font-size: 14px; font-weight: 650; letter-spacing: 0.01em;
+    color: #f6ecda; text-shadow: 0 0 18px rgba(255, 190, 110, 0.22);
+    background: linear-gradient(180deg, rgba(64, 57, 47, 0.86), rgba(22, 20, 17, 0.96));
+    clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 240, 214, 0.2);
+  }
+  .panel-head .group-count {
+    margin-inline-end: 18px; font-size: 15px; font-weight: 750; color: var(--amber);
+    text-shadow: 0 0 14px var(--amber-glow);
+  }
+  .panel .chips { padding: 12px 14px 0; margin: 0; }
+  .panel-body {
+    position: relative; margin: 12px; padding: 14px 14px 12px; border-radius: 20px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(20, 19, 18, 0.72), rgba(8, 8, 10, 0.88));
+    box-shadow: inset 0 0 0 1px rgba(236, 217, 176, 0.1), inset 0 12px 26px rgba(0, 0, 0, 0.45);
+  }
+  .panel-body::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.6;
+    background:
+      repeating-radial-gradient(circle at 62% 48%, rgba(236, 217, 176, 0.075) 0 1px, transparent 1px 46px),
+      radial-gradient(60% 80% at 62% 48%, rgba(255, 190, 110, 0.07), transparent 70%);
+    -webkit-mask-image: radial-gradient(85% 95% at 50% 50%, #000 28%, transparent 100%);
+    mask-image: radial-gradient(85% 95% at 50% 50%, #000 28%, transparent 100%);
+  }
+  .panel-body > * { position: relative; }
+  .hud-row, .hud-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .hud-row { margin-block-end: 10px; }
+  .hud-foot { margin-block-start: 10px; opacity: 0.85; }
+  .hud-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: 0.02em; color: rgba(236, 217, 176, 0.7); }
+  .hud-chip svg { width: 14px; height: 14px; opacity: 0.85; }
+  .hud-chip b { color: #ffd9a0; font-weight: 650; direction: ltr; }
+  .hud-bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 14px; }
+  .hud-bars i { width: 2.5px; border-radius: 2px; background: rgba(236, 217, 176, 0.42); }
+  .hud-bars i:nth-child(1) { height: 4px; }
+  .hud-bars i:nth-child(2) { height: 8px; }
+  .hud-bars i:nth-child(3) { height: 11px; }
+  .hud-bars i:nth-child(4) { height: 14px; }
+  .empty {
+    margin: 0; padding: 26px 16px; border-radius: 16px; font-size: 12.5px; color: rgba(214, 199, 172, 0.6);
+    background: linear-gradient(180deg, rgba(14, 14, 15, 0.5), rgba(6, 6, 7, 0.62));
+    border: 1px dashed rgba(236, 217, 176, 0.16);
+  }
+  .drop-orn { position: absolute; inset-inline-end: 18px; bottom: 14px; width: 20px; height: 20px; color: rgba(236, 217, 176, 0.32); pointer-events: none; }
+  .drop-orn svg { width: 100%; height: 100%; }
+  .group-head h2 { color: #f6ecda; text-shadow: 0 0 18px rgba(255, 190, 110, 0.22); }
+
+  /* ----------------------------------------------------------- row cards */
+  .row-card {
+    border: 1px solid transparent;
+    border-radius: 22px;
+    background: linear-gradient(180deg, rgba(36, 33, 30, 0.74), rgba(10, 10, 12, 0.93)) padding-box, var(--fx-edge) border-box;
+    box-shadow: inset 0 1px 0 rgba(255, 246, 230, 0.12), 0 12px 28px rgba(0, 0, 0, 0.5), 0 0 22px -8px var(--c-glow);
+  }
+  .row-name { color: #f6eddc; }
+  .row-sub { color: var(--muted); }
+  .row-sub .sub-size { color: #d9c7a7; }
+  .file-badge { color: var(--emerald); background: rgba(79, 227, 180, 0.08); box-shadow: inset 0 0 0 1px rgba(79, 227, 180, 0.3); }
+  .wave-box { background: linear-gradient(180deg, rgba(18, 17, 15, 0.72), rgba(5, 5, 6, 0.86)); box-shadow: inset 0 0 0 1px rgba(236, 217, 176, 0.1), inset 0 10px 22px rgba(0, 0, 0, 0.55), 0 0 20px -8px var(--c-glow); }
+
+  /* ---------------------------------------------------------------- chips */
+  .chip { min-height: 42px; padding: 9px 16px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #d8c9ad; }
+  .chip[aria-selected="true"] {
+    color: #fff7e8;
+    background: linear-gradient(180deg, var(--fx-fill-hi-warm), var(--fx-fill-lo-warm)) padding-box, var(--fx-active-edge) border-box;
+    box-shadow: var(--fx-active-glow);
+  }
+
+  /* ------------------------------------------------------------- controls */
+  .apps-trigger { color: #fff2dc; }
+  .apps-trigger::before { background: radial-gradient(closest-side, rgba(255, 170, 80, 0.22), transparent 72%); }
+  .apps-trigger-icon {
+    color: #10233a;
+    background: radial-gradient(circle at 34% 30%, #ffffff 0%, #bfe9ff 34%, #4fb7ff 68%, #1c5da8 100%);
+    box-shadow: 0 0 16px rgba(80, 190, 255, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  }
+  .apps-trigger-dots i { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  .apps-chevron { color: #e6d4b4; }
+  .setting + .setting { border-block-start-color: rgba(236, 217, 176, 0.1); }
+  .setting-title { color: #f4ead7; }
+  .seg { background: rgba(12, 12, 14, 0.7); box-shadow: inset 0 0 0 1px rgba(236, 217, 176, 0.14); }
+  .seg button[aria-pressed="true"] {
+    color: #fff4e2;
+    border: 1px solid transparent;
+    background: linear-gradient(180deg, var(--fx-fill-hi-warm), var(--fx-fill-lo-warm)) padding-box, var(--fx-active-edge) border-box;
+    box-shadow: var(--fx-active-glow);
+  }
+  [role="switch"] { background: rgba(16, 15, 14, 0.92); box-shadow: inset 0 0 0 1px rgba(236, 217, 176, 0.2), inset 0 4px 10px rgba(0, 0, 0, 0.55); }
+  [role="switch"]::after { background: radial-gradient(circle at 34% 30%, #fff8ea, #f0cf9a 55%, #a97833 100%); }
+  [role="switch"][aria-checked="true"] {
+    background: linear-gradient(180deg, rgba(255, 190, 110, 0.34), rgba(120, 70, 20, 0.45));
+    box-shadow: inset 0 0 0 1px rgba(255, 190, 110, 0.6), 0 0 20px rgba(255, 160, 70, 0.32);
+  }
+  .danger-btn { color: var(--coral); }
+  .danger-btn:hover { box-shadow: 0 0 0 1px rgba(255, 119, 109, 0.6), 0 0 22px -4px rgba(255, 111, 111, 0.45), var(--fx-shadow); }
+  .storage-info { color: var(--muted); }
+
+  /* ------------------------------------------------------------------ dock */
+  .dock {
+    gap: 9px; padding: 9px; border-radius: 34px;
+    background: linear-gradient(180deg, rgba(32, 29, 25, 0.55), rgba(8, 8, 10, 0.66));
+    backdrop-filter: blur(22px) saturate(130%);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 240, 214, 0.12), 0 0 0 1px rgba(236, 217, 176, 0.1);
+  }
+  .dock-btn {
+    flex: 1; min-height: 64px; padding: 6px 2px; border: 0; border-radius: 26px;
+    background: none; box-shadow: none; color: #c9bca4; font-size: 10.5px; gap: 5px;
+  }
+  .dock-btn[aria-current="page"] { color: #fff3df; background: none; box-shadow: none; }
+  .dock-ico { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; }
+  .dock-ico svg { width: 21px; height: 21px; }
+  .dock-label { line-height: 1; letter-spacing: 0.01em; }
+  .dock-btn[aria-current="page"] .dock-ico {
+    background: linear-gradient(180deg, var(--fx-fill-hi-warm), var(--fx-fill-lo-warm)) padding-box, var(--fx-active-edge) border-box;
+    box-shadow: var(--fx-active-glow);
+    color: #fff3df;
+  }
+  .dock-btn[data-nav="files"] .dock-ico { border-radius: 15px; }
+  .dock-btn[data-nav="home"] {
+    flex: 1.75; border-radius: 30px; padding-block: 8px;
+    border: 1px solid transparent;
+    background: linear-gradient(180deg, var(--fx-fill-hi), var(--fx-fill-lo)) padding-box, var(--fx-edge) border-box;
+    box-shadow: var(--fx-shadow);
+  }
+  .dock-btn[data-nav="home"] .dock-ico {
+    width: 34px; height: 34px; border: 0; background: none; box-shadow: none; color: #e9d8b8;
+  }
+  .dock-btn[data-nav="home"][aria-current="page"] {
+    background: linear-gradient(180deg, var(--fx-fill-hi-warm), var(--fx-fill-lo-warm)) padding-box, var(--fx-active-edge) border-box;
+    box-shadow: var(--fx-active-glow);
+    color: #fff3df;
+  }
+  .dock-btn[data-nav="home"][aria-current="page"] .dock-ico { background: none; box-shadow: none; color: #ffe2b6; }
+  .dock-btn[data-nav="settings"] {
+    flex: 1.2; grid-auto-flow: column; align-items: center; gap: 8px; padding: 7px 8px;
+    border-radius: 999px; border: 1px solid transparent;
+    background: linear-gradient(180deg, var(--fx-fill-hi), var(--fx-fill-lo)) padding-box, var(--fx-edge) border-box;
+    box-shadow: var(--fx-shadow);
+  }
+  .dock-btn[data-nav="settings"] .dock-ico { width: 40px; height: 40px; border: 0; background: none; box-shadow: none; }
+  .dock-btn[data-nav="settings"][aria-current="page"] {
+    background: linear-gradient(180deg, var(--fx-fill-hi-warm), var(--fx-fill-lo-warm)) padding-box, var(--fx-active-edge) border-box;
+    box-shadow: var(--fx-active-glow);
+  }
+  .dock-btn[data-nav="settings"][aria-current="page"] .dock-ico { background: none; box-shadow: none; }
+  main { padding-bottom: calc(122px + env(safe-area-inset-bottom)); }
+
+  /* ------------------------------------------------------ platform sheet */
+  .platforms-kicker { color: var(--amber); }
+  .platforms-heading h2 { color: #f8efdd; text-shadow: 0 0 20px rgba(255, 190, 110, 0.25); }
+  .platform-card {
+    border: 1px solid transparent;
+    background: linear-gradient(180deg, rgba(38, 35, 30, 0.68), rgba(10, 10, 12, 0.88)) padding-box, var(--fx-edge) border-box;
+    box-shadow: inset 0 1px 0 rgba(255, 246, 230, 0.12), 0 10px 24px rgba(0, 0, 0, 0.48);
+  }
+  .platform-icon {
+    color: var(--amber);
+    background: radial-gradient(circle at 32% 26%, rgba(255, 190, 110, 0.24), rgba(22, 18, 12, 0.9) 68%);
+    box-shadow: inset 0 1px 0 rgba(255, 246, 230, 0.16), 0 0 0 1px rgba(236, 217, 176, 0.2);
+  }
+  .platform-name-row h3 { color: #f8efe0; }
+  .platform-tech { color: #ffdfae; background: rgba(255, 190, 110, 0.1); box-shadow: inset 0 0 0 1px rgba(255, 190, 110, 0.26); }
+  .platform-download { min-height: 42px; padding: 9px 16px; font-weight: 700; }
+  .platform-download[aria-disabled="true"] {
+    color: var(--muted); opacity: 0.6; filter: saturate(0.4);
+    background: linear-gradient(180deg, var(--fx-fill-hi), var(--fx-fill-lo)) padding-box, var(--fx-edge) border-box;
+  }
+  .dropzone { background: rgba(8, 8, 10, 0.8); }
+  .dropzone-inner {
+    border: 1.5px dashed rgba(255, 190, 110, 0.5); color: #f6e7cd;
+    background: linear-gradient(180deg, rgba(34, 30, 25, 0.6), rgba(10, 10, 12, 0.78));
+    box-shadow: 0 0 60px rgba(255, 160, 70, 0.2), inset 0 0 40px rgba(255, 190, 110, 0.06);
+  }
+  .platforms-close { width: 42px; height: 42px; }
+
+  /* ------------------------------------------------------------- desktop */
+  @media (min-width: 1024px) {
+    .dock { flex-direction: column; width: 88px; padding: 10px; border-radius: 36px; gap: 10px; }
+    .dock-btn, .dock-btn[data-nav="home"], .dock-btn[data-nav="settings"] {
+      flex: none; width: 100%; min-height: 0; grid-auto-flow: row; justify-items: center; gap: 5px; padding: 9px 4px;
+    }
+    .dock-btn[data-nav="settings"] { border-radius: 24px; }
+    .dock-btn[data-nav="settings"] .dock-ico { width: 36px; height: 36px; }
+    .dock-label { font-size: 9.5px; }
+    main { padding-bottom: 40px; }
+  }
+  body.low-power .glass { backdrop-filter: none; }
+  body.low-power .dock { backdrop-filter: none; }
+</style>
 </head>
 <body>
 <canvas id="void" aria-hidden="true"></canvas>
@@ -505,23 +830,36 @@
       </div>
 
       <div class="home-grid">
-        <section aria-labelledby="activeTitle">
-          <div class="group-head enter" style="--from: translate3d(-30px,8px,0); --d: 240ms">
+        <section class="panel glass enter" aria-labelledby="activeTitle" style="--from: translate3d(0,18px,0); --d: 240ms">
+          <header class="panel-head">
             <h2 id="activeTitle" data-i18n="activeDownloads"></h2>
             <span class="group-count" id="activeCount">0</span>
+          </header>
+          <div class="panel-body">
+            <div class="hud-row">
+              <span class="hud-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.4V12l3 1.8"/></svg><span id="panelSpeed" dir="ltr">0 MB/s</span></span>
+              <span class="hud-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="rows" id="activeRows"></div>
+            <p class="empty" id="activeEmpty" data-i18n="emptyActive"></p>
+            <div class="hud-foot">
+              <span class="hud-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l8 4.2-8 4.2-8-4.2z"/><path d="M4 12.4l8 4.2 8-4.2"/><path d="M4 16.4l8 4.2 8-4.2"/></svg><span data-i18n="queueLabel"></span><b id="queueCount" dir="ltr">0</b></span>
+              <span class="hud-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h8.6"/><circle cx="15.4" cy="7" r="2.2"/><path d="M20 7h-2.4"/><path d="M4 17h2.4"/><circle cx="8.6" cy="17" r="2.2"/><path d="M11.2 17H20"/></svg><span data-i18n="threadsLabel"></span><b id="threadCount" dir="ltr">4</b></span>
+            </div>
           </div>
-          <div class="rows" id="activeRows"></div>
-          <p class="empty" id="activeEmpty" data-i18n="emptyActive"></p>
         </section>
 
-        <section aria-labelledby="filesTitle">
-          <div class="group-head enter" style="--from: translate3d(30px,8px,0); --d: 300ms">
+        <section class="panel glass enter" aria-labelledby="filesTitle" style="--from: translate3d(0,22px,0); --d: 300ms">
+          <header class="panel-head">
             <h2 id="filesTitle" data-i18n="fileManager"></h2>
             <span class="group-count" id="filesCount">0</span>
+          </header>
+          <div class="chips" id="fileChips" role="tablist"></div>
+          <div class="panel-body">
+            <div class="rows" id="fileRows"></div>
+            <p class="empty" id="filesEmpty" data-i18n="emptyFiles"></p>
+            <span class="drop-orn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6c3.2 4.2 5.4 7 5.4 10a5.4 5.4 0 0 1-10.8 0c0-3 2.2-5.8 5.4-10z"/></svg></span>
           </div>
-          <div class="chips enter" id="fileChips" role="tablist" style="--from: translate3d(0,20px,0) scale(.96); --d: 350ms"></div>
-          <div class="rows" id="fileRows"></div>
-          <p class="empty" id="filesEmpty" data-i18n="emptyFiles"></p>
         </section>
       </div>
     </section>
@@ -533,19 +871,28 @@
           <input id="searchInput" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="searchPlaceholder" />
         </div>
       </form>
-      <div class="rows" id="searchRows" style="margin-top:16px"></div>
-      <p class="empty" id="searchEmpty" data-i18n="emptySearch" style="margin-top:16px"></p>
+      <div class="panel glass enter" style="--from: translate3d(0,18px,0); --d: 70ms; margin-top:16px">
+        <div class="panel-body">
+          <div class="rows" id="searchRows"></div>
+          <p class="empty" id="searchEmpty" data-i18n="emptySearch"></p>
+        </div>
+      </div>
     </section>
 
     <!-- ----------------------------------------------------------- Files -->
     <section class="view" data-view="files" hidden aria-label="File Manager">
-      <div class="group-head enter" style="--from: translate3d(-28px,8px,0); --d: 0ms">
-        <h2 data-i18n="fileManager"></h2>
-        <span class="group-count" id="filesCountFull">0</span>
+      <div class="panel glass enter" style="--from: translate3d(0,18px,0); --d: 0ms">
+        <header class="panel-head">
+          <h2 data-i18n="fileManager"></h2>
+          <span class="group-count" id="filesCountFull">0</span>
+        </header>
+        <div class="chips" id="filesChips" role="tablist"></div>
+        <div class="panel-body">
+          <div class="rows" id="filesRowsFull"></div>
+          <p class="empty" id="filesEmptyFull" data-i18n="emptyFiles"></p>
+          <span class="drop-orn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6c3.2 4.2 5.4 7 5.4 10a5.4 5.4 0 0 1-10.8 0c0-3 2.2-5.8 5.4-10z"/></svg></span>
+        </div>
       </div>
-      <div class="chips enter" id="filesChips" role="tablist" style="--from: translate3d(0,20px,0) scale(.96); --d: 60ms"></div>
-      <div class="rows" id="filesRowsFull"></div>
-      <p class="empty" id="filesEmptyFull" data-i18n="emptyFiles"></p>
     </section>
 
     <!-- -------------------------------------------------------- Settings -->
@@ -737,6 +1084,7 @@ const ICON = {
   files: SVG_OPEN + '<path d="M4 7.5A2 2 0 0 1 6 5.5h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>',
   settings: SVG_OPEN + '<path d="M4 7h8.6"/><circle cx="15.4" cy="7" r="2.2"/><path d="M20 7h-2.4"/><path d="M4 17h2.4"/><circle cx="8.6" cy="17" r="2.2"/><path d="M11.2 17H20"/></svg>',
   download: SVG_OPEN + '<path d="M12 4v10M8 11l4 4 4-4M5 19h14"/></svg>',
+  arrow: SVG_OPEN + '<path d="M5 12h13M12.5 6.5L18 12l-5.5 5.5"/></svg>',
 };
 
 const STRINGS = {
@@ -747,6 +1095,7 @@ const STRINGS = {
     paste: 'Paste from clipboard',
     addDownload: 'Add Download',
     activeDownloads: 'Active Downloads',
+    queueLabel: 'Queue', threadsLabel: 'Active Threads',
     fileManager: 'File Manager',
     emptyActive: 'No active downloads — paste a link above.',
     emptyFiles: 'No files yet. Finished downloads and dropped files are kept here.',
@@ -803,6 +1152,7 @@ const STRINGS = {
     paste: 'چسباندن از حافظه',
     addDownload: 'افزودن دانلود',
     activeDownloads: 'دانلودهای فعال',
+    queueLabel: 'در صف', threadsLabel: 'اتصال‌های فعال',
     fileManager: 'مدیر فایل',
     emptyActive: 'دانلود فعالی نیست — لینک را بالا بچسبان.',
     emptyFiles: 'هنوز فایلی نیست. دانلودهای تمام‌شده و فایل‌های رهاشده اینجا می‌مانند.',
@@ -1170,12 +1520,12 @@ function applyLanguage() {
   for (const el of $$('[data-i18n]')) el.textContent = t(el.dataset.i18n);
   for (const el of $$('[data-i18n-placeholder]')) el.setAttribute('placeholder', t(el.dataset.i18nPlaceholder));
   for (const el of $$('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
-  $('#addBtn').innerHTML = ICON.plus + '<span>' + t('addDownload') + '</span>';
+  $('#addBtn').innerHTML = ICON.plus + '<span>' + t('addDownload') + '</span>' + '<span style="display:inline-flex" class="btn-arrow">' + ICON.arrow + '</span>';
   $('#pasteBtn').innerHTML = ICON.paste;
   const dockIcons = { home: ICON.home, search: ICON.search, files: ICON.files, settings: ICON.settings };
   for (const btn of $$('.dock-btn')) {
     const key = btn.dataset.nav;
-    btn.innerHTML = dockIcons[key] + '<span>' + t('nav_' + key) + '</span>';
+    btn.innerHTML = '<span class="dock-ico">' + dockIcons[key] + '</span><span class="dock-label">' + t('nav_' + key) + '</span>';
   }
   renderChips();
   renderFileLists();
@@ -1794,6 +2144,7 @@ function cancelJob(job) {
 function startDownload(rawUrl) {
   const url = String(rawUrl || '').trim();
   if (!url) return;
+  wake();
   const job = {
     id: uid(),
     url,
@@ -2006,6 +2357,10 @@ function syncCounts() {
   if (activeCount) activeCount.textContent = num(active);
   if (filesCount) filesCount.textContent = num(files);
   if (filesCountFull) filesCountFull.textContent = num(files);
+  const queueCount = $('#queueCount');
+  if (queueCount) queueCount.textContent = num(active);
+  const threadCount = $('#threadCount');
+  if (threadCount) threadCount.textContent = num(CONNECTIONS);
   const activeEmpty = $('#activeEmpty');
   if (activeEmpty) activeEmpty.hidden = active > 0;
   const activeRows = $('#activeRows');
@@ -2021,12 +2376,37 @@ function updateSpeedPill(totalSpeed, runningCount) {
   pill.classList.toggle('live', runningCount > 0);
   const text = fmtSpeed(totalSpeed);
   if (value.textContent !== text) value.textContent = text;
+  const panelSpeed = $('#panelSpeed');
+  if (panelSpeed && panelSpeed.textContent !== text) panelSpeed.textContent = text;
 }
 
 /* -------------------------------------------------------------------- loop */
 let lastFrame = performance.now();
 let frameCount = 0;
 let lastPaint = 0;
+let rafId = 0;
+let lastActivity = lastFrame;
+
+function hasLiveWork() {
+  for (const job of state.downloads.values()) {
+    if (job.status === 'running' || job.status === 'probing') return true;
+  }
+  return false;
+}
+
+// Entry point for rendering. After the entrance settles and while nothing is
+// transferring, the loop stops; any interaction, new download or view switch
+// wakes it again (on-demand rendering).
+function wake() {
+  lastActivity = performance.now();
+  if (rafId) return;
+  lastFrame = performance.now();
+  rafId = requestAnimationFrame(loop);
+}
+for (const eventName of ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'scroll', 'focusin']) {
+  window.addEventListener(eventName, wake, { passive: true });
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 
 function tickDownloads(now, dt) {
   let totalSpeed = 0;
@@ -2059,7 +2439,7 @@ function tickDownloads(now, dt) {
 }
 
 function loop(now) {
-  requestAnimationFrame(loop);
+  rafId = 0;
   if (document.hidden) {
     lastFrame = now;
     return;
@@ -2067,17 +2447,21 @@ function loop(now) {
   const dt = clamp((now - lastFrame) / 1000, 0, 0.1);
   lastFrame = now;
   frameCount += 1;
-  if (settings.lowPower && frameCount % 2 === 0) return;
-  tickDownloads(now, dt);
-  const time = settings.reduceMotion ? 0 : now;
-  for (const wave of waves) wave.draw(time);
-  drawVoid(time);
+  if (!(settings.lowPower && frameCount % 2 === 0)) {
+    tickDownloads(now, dt);
+    const time = settings.reduceMotion ? 0 : now;
+    for (const wave of waves) wave.draw(time);
+    drawVoid(time);
+  }
+  const idle = !hasLiveWork() && (now - lastActivity) > 4500;
+  if (!idle) rafId = requestAnimationFrame(loop);
 }
 
 /* ------------------------------------------------------------------- views */
 function switchView(view) {
   if (state.view === view) return;
   state.view = view;
+  wake();
   for (const section of $$('.view')) section.hidden = section.dataset.view !== view;
   for (const btn of $$('.dock-btn')) {
     const active = btn.dataset.nav === view;
@@ -2418,7 +2802,7 @@ async function init() {
   switchView('home');
   const homeBtn = $('.dock-btn[data-nav="home"]');
   if (homeBtn) homeBtn.setAttribute('aria-current', 'page');
-  requestAnimationFrame(loop);
+  wake();
   initLocalAi();
   window.__appReady = true;
 }
