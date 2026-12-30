@@ -1035,6 +1035,8 @@ http
 
     return resolveAny(target, wantAi)
       .then((media) => send(res, 200, media))
-      .catch((error) => send(res, 502, { error: String(error.message || error) }));
+      // A 502 body is replaced by Cloudflare's own error page, so a failed
+      // resolve answers 200 with its reason and the page can show it.
+      .catch((error) => send(res, 200, { error: String(error.message || error) }));
   })
   .listen(PORT, "127.0.0.1", () => console.log(`petros-download resolver on ${PORT}`));
