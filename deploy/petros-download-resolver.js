@@ -611,30 +611,58 @@ async function sendPlan(plan, ctx) {
   return resolvePost(response, postUrl);
 }
 
-async function probeDirect(url) {
+// One ranged request, without following redirects, so the caller can tell a
+// redirect apart from the file itself.
+function rangedHead(target) {
   return new Promise((resolve) => {
     let parsed;
     try {
-      parsed = new URL(url);
+      parsed = new URL(target);
     } catch {
-      return resolve(false);
+      return resolve(null);
     }
     const client = parsed.protocol === "http:" ? http : https;
-    const req = client.request(parsed, { method: "GET", headers: { "User-Agent": BROWSER_UA, Range: "bytes=0-0" } }, (response) => {
-      const status = response.statusCode || 0;
-      const type = String(response.headers["content-type"] || "");
-      const isFile = status === 206 || (status === 200 && Boolean(response.headers["content-length"]) && !/html/i.test(type));
-      resolve(isFile);
-      response.resume();
-      req.destroy();
-    });
-    req.on("error", () => resolve(false));
+    const req = client.request(
+      parsed,
+      { method: "GET", headers: { "User-Agent": BROWSER_UA, Range: "bytes=0-0", Accept: "*/*" } },
+      (response) => {
+        resolve({
+          status: response.statusCode || 0,
+          type: String(response.headers["content-type"] || ""),
+          length: response.headers["content-length"] ? String(response.headers["content-length"]) : "",
+          location: response.headers.location ? String(response.headers.location) : "",
+        });
+        response.resume();
+        req.destroy();
+      },
+    );
+    req.on("error", () => resolve(null));
     req.setTimeout(15000, () => {
       req.destroy();
-      resolve(false);
+      resolve(null);
     });
     req.end();
   });
+}
+
+// A link only counts when a ranged request comes back with real file bytes.
+// Redirects are followed first (SourceForge, GitHub releases, Dropbox and many
+// hosts hand the file out after one or two hops), and the URL that finally
+// answers with the bytes is what the downloader is given.
+async function probeDirect(url) {
+  let current = url;
+  for (let hop = 0; hop < 6; hop += 1) {
+    const head = await rangedHead(current);
+    if (!head) return "";
+    if ([301, 302, 303, 307, 308].includes(head.status) && head.location) {
+      current = locationFrom(head.location, current);
+      if (!current) return "";
+      continue;
+    }
+    const isFile = head.status === 206 || (head.status === 200 && Boolean(head.length) && !/html/i.test(head.type));
+    return isFile ? current : "";
+  }
+  return "";
 }
 
 function learnRule(ctx, plan) {
@@ -652,7 +680,182 @@ function learnRule(ctx, plan) {
   saveHost(new URL(ctx.target).hostname.toLowerCase(), { mode, fields: specs });
 }
 
+// --------------------------------------------------------------- FMHY hosts
+// The file hosts and cloud drives listed on FMHY (https://fmhy.net/file-tools/
+// #file-hosts and #cloud-storage), with how the resolver reaches the file:
+//   builtin — a dedicated resolver lives in this file (filekeeper)
+//   rewrite — the share link turns into the direct file URL by URL rules
+//   api     — the host's own JSON API or page markup hands out the file
+//   direct  — the link already is the file, or one redirect away from it
+//   page    — a token/countdown page: the generic form + the AI learner
+//   client  — the file is decrypted in the browser, so no server can fetch it
+const FMHY_HOSTS = [
+  ["filekeeper.net", "builtin"],
+  ["pixeldrain.com", "rewrite"],
+  ["drive.google.com", "rewrite"],
+  ["dropbox.com", "rewrite"],
+  ["archive.org", "api"],
+  ["mediafire.com", "api"],
+  ["gofile.io", "api"],
+  ["catbox.moe", "direct"],
+  ["litterbox.catbox.moe", "direct"],
+  ["temp.sh", "direct"],
+  ["github.com", "direct"],
+  ["sourceforge.net", "direct"],
+  ["mega.nz", "client"],
+  ["mega.io", "client"],
+  ...[
+    "1fichier.com", "mixdrop.ag", "mixdrop.co", "datanodes.to", "filester.me", "filester.sh",
+    "filester.si", "filester.gg", "vikingfile.com", "send.now", "storage.to", "filez.stream",
+    "mocha.my", "lite.mocha.my", "patrins.com", "luffyfiles.com", "dropdrive.org", "pillows.su",
+    "transfer.it", "r7zxn.cc", "cryptfiles.cloud", "pone.rs", "marafile.cc", "linx.sny.sh",
+    "hxfile.co", "down.mdiaload.com", "down.fast-down.com", "hostb.org", "filebin.net",
+    "file.kiwi", "filekiwi.live", "file.fast", "upzur.com", "upload.bg", "zipyshare.com",
+    "fex.net", "dropmefiles.com", "dropmefiles.com.ua", "mixloads.to", "transfr.me",
+    "gigafile.nu", "filesyard.com", "uploadnow.io", "swisstransfer.com", "depositfiles.com",
+    "theuser.cloud", "hexload.com", "temp.kotol.cloud", "grosfichiers.com", "fileport.io",
+    "megaup.net", "udrop.com", "basepic.com", "nippydrop.com", "fireload.com", "savedly.net",
+    "filego.at", "bestfile.io", "ufile.io", "send.internxt.com", "sendgb.com", "send.vis.ee",
+    "dosyaupload.com", "transfer.pcloud.com", "send.tresorit.com", "patchy.moe", "ayaya.beauty",
+    "mega4upload.net", "workupload.com", "jumbomail.me", "transfersize.com", "4d2.sh",
+    "pasted.sh", "dropmb.com", "2share.su", "upload.disroot.org", "upload.adminforge.de",
+    "filego.app", "filespayouts.com", "clicknupload.click", "fromsmash.com", "edisk.cz",
+    "imagenetz.de", "origrid.io", "atm.rip", "file.cafe", "stashr.wtf", "filen.io",
+    "icedrive.net", "pcloud.com", "koofr.eu", "jumpshare.com", "mrowl.com", "febbox.com",
+    "blomp.com", "filelu.com", "infini-cloud.net", "voiddrive.org", "keybase.io",
+    "disk.yandex.com", "proton.me", "tresorit.com",
+  ].map((host) => [host, "page"]),
+];
+
+function siteFor(host) {
+  const clean = String(host || "").toLowerCase().replace(/^www\./, "");
+  let best = null;
+  for (const [entry, how] of FMHY_HOSTS) {
+    if (clean === entry || clean.endsWith("." + entry)) {
+      if (!best || entry.length > best[0].length) best = [entry, how];
+    }
+  }
+  return best ? { site: best[0], strategy: best[1] } : { site: clean, strategy: "page" };
+}
+
+// Share links whose direct file URL is a pure rewrite, no request needed.
+function rewrittenDirect(target) {
+  let url;
+  try {
+    url = new URL(target);
+  } catch {
+    return "";
+  }
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "pixeldrain.com") {
+    const match = /^\/u\/([A-Za-z0-9]+)\/?$/.exec(url.pathname);
+    if (match) return `https://pixeldrain.com/api/file/${match[1]}?download=1`;
+  }
+  if (host === "drive.google.com" || host === "docs.google.com") {
+    const match = /\/d\/([A-Za-z0-9_-]{12,})/.exec(url.pathname);
+    if (match) return `https://drive.usercontent.google.com/download?id=${match[1]}&export=download&confirm=t`;
+  }
+  if (/(^|\.)dropbox\.com$/.test(host)) {
+    const next = new URL(url.pathname + url.search, "https://dl.dropboxusercontent.com");
+    next.searchParams.set("dl", "1");
+    return next.toString();
+  }
+  return "";
+}
+
+function nameFromDirect(direct, fallback) {
+  try {
+    const last = new URL(direct).pathname.split("/").filter(Boolean).pop() || "";
+    if (last && last.includes(".")) return decodeURIComponent(last);
+  } catch {}
+  return fallback;
+}
+
+// The hosts whose file link comes from their own API or page markup.
+async function resolveKnownHost(target) {
+  let url;
+  try {
+    url = new URL(target);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "pixeldrain.com") {
+    const match = /^\/u\/([A-Za-z0-9]+)\/?$/.exec(url.pathname);
+    if (!match) return null;
+    let filename = "";
+    try {
+      const info = await request(`https://pixeldrain.com/api/file/${match[1]}/info`, {
+        headers: { "User-Agent": BROWSER_UA, Accept: "application/json" },
+      });
+      if (info.status === 200) filename = String(JSON.parse(info.body).name || "");
+    } catch {}
+    return { url: `https://pixeldrain.com/api/file/${match[1]}?download=1`, filename };
+  }
+  if (host === "archive.org") {
+    const match = /^\/details\/([^/?#]+)/.exec(url.pathname);
+    if (!match) return null;
+    const id = match[1];
+    const meta = await request(`https://archive.org/metadata/${id}`, { headers: { "User-Agent": BROWSER_UA } });
+    if (meta.status !== 200) return null;
+    let files = [];
+    try {
+      files = (JSON.parse(meta.body).files || []).filter((f) => f && f.name);
+    } catch {
+      return null;
+    }
+    const wanted = files.find((f) => /\.(zip|rar|7z|tar|gz|iso|mp4|mkv|pdf|apk|exe|dmg|epub|flac|mp3)$/i.test(f.name)) || files[0];
+    if (!wanted) return null;
+    return { url: `https://archive.org/download/${id}/${encodeURIComponent(wanted.name)}`, filename: wanted.name };
+  }
+  if (host === "mediafire.com") {
+    const page = await request(target, { headers: { "User-Agent": BROWSER_UA, Accept: "text/html" } });
+    const html = page.body || "";
+    const match = /href="(https?:\/\/download[^"]*mediafire\.com\/[^"]+)"/i.exec(html) || /href="(\/\/download[^"]*mediafire\.com\/[^"]+)"/i.exec(html);
+    if (!match) return null;
+    const link = (match[1].startsWith("//") ? "https:" + match[1] : match[1]).replace(/&amp;/g, "&");
+    return { url: link, filename: nameFromDirect(link, "download") };
+  }
+  if (host === "gofile.io") {
+    const match = /^\/d\/([A-Za-z0-9_-]+)/.exec(url.pathname);
+    if (!match) return null;
+    const account = await request("https://api.gofile.io/accounts", {
+      method: "POST",
+      headers: { "User-Agent": BROWSER_UA, "Content-Type": "application/json", Accept: "application/json" },
+      body: "{}",
+    });
+    if (account.status >= 400) return null;
+    let token = "";
+    try {
+      token = String(JSON.parse(account.body).data.token || "");
+    } catch {}
+    if (!token) return null;
+    const folder = await request(`https://api.gofile.io/contents/${match[1]}?wt=4fd6sg89d7s6`, {
+      headers: { "User-Agent": BROWSER_UA, Authorization: "Bearer " + token, Accept: "application/json" },
+    });
+    if (folder.status >= 400) return null;
+    let children = [];
+    try {
+      const data = JSON.parse(folder.body).data;
+      children = data && data.children ? Object.values(data.children) : [];
+    } catch {
+      return null;
+    }
+    const file = children.find((c) => c && c.type === "file" && c.link) || children.find((c) => c && c.link);
+    if (!file) return null;
+    return { url: file.link, filename: String(file.name || nameFromDirect(file.link, "download")) };
+  }
+  const direct = rewrittenDirect(target);
+  return direct ? { url: direct, filename: nameFromDirect(direct, "") } : null;
+}
+
 async function resolveDownloadPage(target, forceAi) {
+  // A file URL, or a share link that redirects straight to its file, answers
+  // with bytes on the first ranged request and needs no page work at all.
+  const already = await probeDirect(target);
+  if (already) {
+    return { url: mediaUrlFor(already), filename: nameFromDirect(already, fileNameFromPage("", target)) };
+  }
   const page = await request(target, { headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml,*/*" } });
   if (page.status >= 400) throw new Error(`page answered HTTP ${page.status}`);
   const contentType = String(page.headers["content-type"] || "").toLowerCase();
@@ -665,7 +868,7 @@ async function resolveDownloadPage(target, forceAi) {
   const ctx = { target, html, cookies: cookieHeaderFrom(page) };
   // A link only counts when a ranged request comes back with real file bytes,
   // so an HTML page (or an expired link) is never handed to the downloader.
-  const validate = async (direct) => (direct && (await probeDirect(direct)) ? direct : "");
+  const validate = async (direct) => (direct ? await probeDirect(direct) : "");
   if (!forceAi) {
     const rule = loadHosts()[host];
     if (rule) {
@@ -760,6 +963,15 @@ async function resolveAny(target, wantAi) {
   const host = new URL(target).hostname.toLowerCase();
   if (/(^|\.)(youtube\.com|youtu\.be)$/i.test(host)) return resolveWithYtdlp(target);
   if (/(^|\.)filekeeper\.net$/.test(host) && !wantAi) return resolveFilekeeper(target);
+  try {
+    const known = await resolveKnownHost(target);
+    if (known && known.url) {
+      const direct = await probeDirect(known.url);
+      if (direct) {
+        return { url: mediaUrlFor(direct), filename: known.filename || nameFromDirect(direct, fileNameFromPage("", target)) };
+      }
+    }
+  } catch {}
   let pageError = null;
   try {
     return await resolveDownloadPage(target, wantAi);
@@ -800,10 +1012,21 @@ http
     if (url.pathname === "/hosts") {
       return send(res, 200, { hosts: Object.keys(loadHosts()) });
     }
+    if (url.pathname === "/sites") {
+      const counts = {};
+      for (const [, how] of FMHY_HOSTS) counts[how] = (counts[how] || 0) + 1;
+      return send(res, 200, { total: FMHY_HOSTS.length, counts, sites: FMHY_HOSTS.map(([host, how]) => ({ host, how })) });
+    }
     if (url.pathname !== "/resolve") return send(res, 404, { error: "not found" });
     const target = url.searchParams.get("url") || "";
     if (!/^https?:\/\//i.test(target)) return send(res, 400, { error: "url required" });
     const wantAi = url.searchParams.get("ai") === "1";
+    if (url.searchParams.get("dry") === "1") {
+      // Routing report for a link: which host rule it lands in, and the direct
+      // URL the pure rewrites would hand out (no network request).
+      const site = siteFor(new URL(target).hostname);
+      return send(res, 200, { site: site.site, strategy: site.strategy, rewritten: rewrittenDirect(target) });
+    }
 
     return resolveAny(target, wantAi)
       .then((media) => send(res, 200, media))
