@@ -3876,9 +3876,12 @@ async function pace(job, bytes) {
     return;
   }
   const bucket = job._bucket || (job._bucket = { at: performance.now(), tokens: 0 });
+  // Tokens may always build up to the piece being paid for, or a share slower
+  // than one piece per second would never be able to read it.
+  const cap = Math.max(bytes, budget * 0.2);
   for (;;) {
     const now = performance.now();
-    bucket.tokens = Math.min(budget * 0.1, bucket.tokens + ((now - bucket.at) / 1000) * budget);
+    bucket.tokens = Math.min(cap, bucket.tokens + ((now - bucket.at) / 1000) * budget);
     bucket.at = now;
     if (bucket.tokens >= bytes) {
       bucket.tokens -= bytes;
