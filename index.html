@@ -1919,7 +1919,7 @@ const STRINGS = {
     pause: 'Pause', resume: 'Resume', cancel: 'Cancel', remove: 'Remove',
     open: 'Open', save: 'Save to device', share: 'Share', delete: 'Delete',
     status_checking: 'Checking link…', status_preparing: 'Server is preparing the file…', status_running: 'Downloading', status_paused: 'Paused', status_failed: 'Failed', status_done: 'Done',
-    eta: 'ETA',
+    eta: 'ETA', etaAt: 'finishes', status_retrying: 'Retrying…',
     nav_home: 'Downloads', nav_search: 'Search', nav_files: 'Files', nav_settings: 'Settings',
     searchPlaceholder: 'Search downloads and files',
     emptySearch: 'Nothing matches yet — type a name to search.',
@@ -1977,7 +1977,7 @@ const STRINGS = {
     pause: 'توقف', resume: 'ادامه', cancel: 'لغو', remove: 'حذف',
     open: 'باز کردن', save: 'ذخیره در دستگاه', share: 'اشتراک', delete: 'پاک کردن',
     status_checking: 'بررسی لینک…', status_preparing: 'سرور دارد فایل را آماده می‌کند…', status_running: 'در حال دانلود', status_paused: 'متوقف', status_failed: 'خطا', status_done: 'تمام شد',
-    eta: 'باقی‌مانده',
+    eta: 'باقی‌مانده', etaAt: 'پایان', status_retrying: 'تلاش دوباره…',
     nav_home: 'دانلودها', nav_search: 'جستجو', nav_files: 'فایل‌ها', nav_settings: 'تنظیمات',
     searchPlaceholder: 'جستجو در دانلودها و فایل‌ها',
     emptySearch: 'چیزی پیدا نشد — نامی تایپ کن.',
@@ -2435,6 +2435,15 @@ function progressOf(job) {
   return job.status === 'done' ? 100 : 0;
 }
 
+// "ETA 12m 30s · finishes 20:45": the time left and the clock time it ends at.
+function etaLabel(seconds) {
+  if (!isFinite(seconds) || seconds <= 0) return t('eta') + ' —';
+  const finish = new Date(Date.now() + seconds * 1000);
+  const clock =
+    String(finish.getHours()).padStart(2, '0') + ':' + String(finish.getMinutes()).padStart(2, '0');
+  return t('eta') + ' ' + fmtTime(seconds) + ' · ' + t('etaAt') + ' ' + clock;
+}
+
 function updateActiveRowLabels() {
   for (const rec of rowRefs.values()) updateActiveRow(rec.job);
 }
@@ -2458,9 +2467,9 @@ function updateActiveRow(job) {
     refs.subEta.textContent = '';
   } else {
     refs.subSize.textContent = job.total > 0 ? fmtBytes(job.received) + ' / ' + fmtBytes(job.total) : fmtBytes(job.received);
-    refs.subSpeed.textContent = job.status === 'running' ? fmtSpeed(job.speed) : job.status === 'paused' ? t('status_paused') : '';
+    refs.subSpeed.textContent = job.status === 'running' ? (job.retrying ? t('status_retrying') : fmtSpeed(job.speed)) : job.status === 'paused' ? t('status_paused') : '';
     const eta = job.speed > 0 && job.total > job.received ? (job.total - job.received) / job.speed : Infinity;
-    refs.subEta.textContent = job.status === 'running' ? t('eta') + ' ' + fmtTime(eta) : '';
+    refs.subEta.textContent = job.status === 'running' && !job.retrying ? etaLabel(eta) : '';
   }
 
   const canToggle = job.status === 'running' || job.status === 'paused';
@@ -2867,7 +2876,7 @@ function pickSaveTarget(name) {
 
 async function openPickedTarget(picked) {
   try {
-    const writable = await picked.createWritable();
+    const writable = await picked.createWritable({ keepExistingData: true });
     return { handle: picked, writable, picked: true };
   } catch {
     return null;
@@ -2901,6 +2910,76 @@ function chunkStoreFor(job) {
   return 'parts';
 }
 
+// A dropped connection never stops a download: the request is asked again from
+// the byte it stopped at, and a request that stalls without sending anything
+// for RANGE_IDLE_MS is dropped and retried the same way.
+const RANGE_IDLE_MS = 45000;
+const RANGE_TRIES = 6;
+
+function retryDelay(ms, job) {
+  return new Promise((done) => {
+    const until = Date.now() + ms;
+    const tick = () => {
+      if (job.canceled || job.status !== 'running' || Date.now() >= until) return done();
+      setTimeout(tick, 250);
+    };
+    tick();
+  });
+}
+
+async function pullRange(job, start, size, state, signal, onPiece) {
+  const url = job.source || job.url;
+  let failures = 0;
+  while (state.got < size) {
+    if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    const from = start + state.got;
+    const end = start + size - 1;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    let idle = 0;
+    const arm = () => {
+      clearTimeout(idle);
+      idle = setTimeout(abort, RANGE_IDLE_MS);
+    };
+    arm();
+    try {
+      const response = await fetch(url, { headers: { Range: 'bytes=' + from + '-' + end }, signal: controller.signal });
+      if (!response.ok && response.status !== 206) throw new Error('HTTP ' + response.status);
+      if (!response.body) throw new Error('no stream');
+      const reader = response.body.getReader();
+      for (;;) {
+        const piece = await reader.read();
+        if (piece.done) break;
+        arm();
+        const room = size - state.got;
+        const value = piece.value.length > room ? piece.value.subarray(0, room) : piece.value;
+        const offset = start + state.got;
+        await onPiece(value, offset);
+        state.got += value.length;
+      }
+      failures = 0;
+    } catch (error) {
+      if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      failures += 1;
+      if (failures >= RANGE_TRIES) throw error;
+      job._pullsRetrying = (job._pullsRetrying || 0) + 1;
+      job.retrying = true;
+      updateActiveRow(job);
+      try {
+        await retryDelay(Math.min(15000, 800 * 2 ** (failures - 1)), job);
+      } finally {
+        job._pullsRetrying = Math.max(0, (job._pullsRetrying || 1) - 1);
+        if (job._pullsRetrying === 0) job.retrying = false;
+      }
+      updateActiveRow(job);
+    } finally {
+      clearTimeout(idle);
+      signal.removeEventListener("abort", abort);
+    }
+  }
+}
+
 async function runDiskChunks(job, signal) {
   const size = DISK_CHUNK;
   const count = Math.max(1, Math.ceil(job.total / size));
@@ -2923,29 +3002,16 @@ async function runDiskChunks(job, signal) {
       if (index < 0) return;
       const start = index * size;
       const end = Math.min(job.total - 1, start + size - 1);
-      let got = 0;
+      const state = { got: 0 };
       try {
-        while (got < end - start + 1) {
-          if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-          const from = start + got;
-          const response = await fetch(job.source || job.url, { headers: { Range: 'bytes=' + from + '-' + end }, signal });
-          if (!response.ok && response.status !== 206) throw new Error('HTTP ' + response.status);
-          if (!response.body) throw new Error('no stream');
-          const reader = response.body.getReader();
-          for (;;) {
-            const piece = await reader.read();
-            if (piece.done) break;
-            const room = end - start + 1 - got;
-            const value = piece.value.length > room ? piece.value.subarray(0, room) : piece.value;
-            await job.disk.writable.write({ type: 'write', position: start + got, data: value });
-            got += value.length;
-            job.received += value.length;
-          }
-        }
+        await pullRange(job, start, end - start + 1, state, signal, async (value, offset) => {
+          await job.disk.writable.write({ type: 'write', position: offset, data: value });
+          job.received += value.length;
+        });
         job.chunks[index] = true;
       } catch (error) {
         // A half-written piece is fetched again after a resume.
-        job.received = Math.max(0, job.received - got);
+        job.received = Math.max(0, job.received - state.got);
         throw error;
       }
     }
@@ -2989,20 +3055,12 @@ async function runSegments(job) {
   job.controller = new AbortController();
   const signal = job.controller.signal;
   if (store === 'disk') return runDiskChunks(job, signal);
-  await Promise.all(job.segments.map(async (seg, index) => {
-    while (seg.got < seg.end - seg.start + 1) {
-      if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-      const from = seg.start + seg.got;
-      const response = await fetch(job.source || job.url, { headers: { Range: 'bytes=' + from + '-' + seg.end }, signal });
-      if (!response.ok && response.status !== 206) throw new Error('HTTP ' + response.status);
-      if (!response.body) throw new Error('no stream');
-      const reader = response.body.getReader();
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        const room = seg.end - seg.start + 1 - seg.got;
-        const value = chunk.value.length > room ? chunk.value.subarray(0, room) : chunk.value;
-        const offset = seg.start + seg.got;
+  let firstError = null;
+  const runs = job.segments.map(async (seg, index) => {
+    const size = seg.end - seg.start + 1;
+    const state = { got: seg.got };
+    try {
+      await pullRange(job, seg.start, size, state, signal, (value, offset) => {
         if (store === 'parts') {
           let list = job.parts.get(index);
           if (!list) { list = []; job.parts.set(index, list); }
@@ -3010,11 +3068,22 @@ async function runSegments(job) {
         } else {
           job.buffer.set(value, offset);
         }
-        seg.got += value.length;
         job.received += value.length;
+        seg.got = state.got + value.length;
+      });
+      seg.got = state.got;
+    } catch (error) {
+      if (!firstError) {
+        firstError = error;
+        if (!(error && error.name === 'AbortError')) {
+          try { if (job.controller) job.controller.abort(); } catch {}
+        }
       }
+      throw error;
     }
-  }));
+  });
+  await Promise.allSettled(runs);
+  if (firstError) throw firstError;
 }
 
 async function addCompletedFile(job, blob) {
@@ -3113,6 +3182,9 @@ function handleRunError(job, error) {
     job.chunks = null;
     job.picker = null;
     job.segments = [];
+    job.retrying = false;
+    job._pullsRetrying = 0;
+    job.connections = CONNECTIONS;
     job.received = 0;
     job.total = 0;
     job._lastBytes = 0;
@@ -3211,25 +3283,49 @@ async function startJob(job, options = {}) {
     job.status = 'running';
     job._lastBytes = job.received;
     job.speed = 0;
+    job.retrying = false;
     updateActiveRow(job);
     let settled = false;
-    for (let attempt = 0; attempt < 2 && !settled; attempt += 1) {
+    let proxyFallback = false;
+    // A failure in the middle of a file is not the end of it: the round is
+    // tried again up to four times (2, 4, 8, 15 seconds apart) from the bytes
+    // already stored, and only then does the job fail (with the AI link fix).
+    for (let round = 0; ; round += 1) {
       try {
-        await runSegments(job);
-        settled = true;
+        let roundSettled = false;
+        for (let attempt = 0; attempt < 2 && !roundSettled; attempt += 1) {
+          try {
+            await runSegments(job);
+            roundSettled = true;
+          } catch (error) {
+            // The host allowed the first read but not the whole file: take the
+            // rest through the server proxy instead of failing the download.
+            const fallback =
+              attempt === 0 && !proxyFallback && job.source === directSource && directSource &&
+              !(error && error.name === 'AbortError') && !job.canceled;
+            if (!fallback) throw error;
+            proxyFallback = true;
+            job.source = resolved.url;
+            job.received = 0;
+            job.chunks = null;
+            planSegments(job);
+            if (job.total <= MEMORY_LIMIT && !job.disk) job.buffer = new Uint8Array(job.total);
+            updateActiveRow(job);
+          }
+        }
+        settled = roundSettled;
+        break;
       } catch (error) {
-        // The host allowed the first read but not the whole file: take the
-        // rest through the server proxy instead of failing the download.
-        const fallback = attempt === 0 && job.source === directSource && directSource && !(error && error.name === 'AbortError') && !job.canceled;
-        if (!fallback) throw error;
-        job.source = resolved.url;
-        job.received = 0;
-        job.chunks = null;
-        planSegments(job);
-        if (job.total <= MEMORY_LIMIT && !job.disk) job.buffer = new Uint8Array(job.total);
+        const aborted = error && error.name === 'AbortError';
+        if (aborted || job.canceled || round >= 4) throw error;
+        job.retrying = true;
+        job.retryRound = round + 1;
         updateActiveRow(job);
+        await retryDelay(Math.min(15000, 2000 * 2 ** round), job);
+        if (job.canceled || job.status !== 'running') return;
       }
     }
+    job.retrying = false;
     if (settled) await finishRun(job);
   } catch (error) {
     handleRunError(job, error);
