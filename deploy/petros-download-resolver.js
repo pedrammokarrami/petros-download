@@ -352,6 +352,9 @@ async function resolveFilekeeper(target) {
 const AI_URL = process.env.PETROS_AI_URL || "https://aipetros.xyz/v1/chat/completions";
 const AI_MODEL = process.env.PETROS_AI_MODEL || "petros-auto";
 const HOSTS_FILE = process.env.PETROS_HOSTS_FILE || path.join(__dirname, "hosts.json");
+// Every link on the fmhy.net wiki, built by deploy/build-fmhy-index.js and
+// installed beside server.js: a source the deep research searches directly.
+const FMHY_FILE = process.env.PETROS_FMHY_FILE || path.join(__dirname, "fmhy-links.json");
 
 function mediaUrlFor(direct) {
   return "/petros-download/api/media?url=" + encodeURIComponent(direct);
@@ -1083,6 +1086,90 @@ function researchWords(text) {
   return [...new Set(words.filter((word) => word.length >= 2 && !RESEARCH_STOP.has(word)))];
 }
 
+// The FMHY source: every link on the wiki pages of https://fmhy.net, built by
+// deploy/build-fmhy-index.js and installed beside server.js as fmhy-links.json.
+// Each link keeps its address, the text it is shown with, the page it was found
+// on and a lowercase copy of both for matching. Read once and kept in memory.
+let fmhyCache = null;
+function fmhyIndex() {
+  if (fmhyCache) return fmhyCache;
+  let parsed = null;
+  try {
+    parsed = JSON.parse(fs.readFileSync(FMHY_FILE, "utf8"));
+  } catch {}
+  const links = (parsed && Array.isArray(parsed.links) ? parsed.links : [])
+    .map((link) => {
+      if (!link || typeof link.u !== "string" || !/^https?:\/\//i.test(link.u)) return null;
+      let host = "";
+      try {
+        host = new URL(link.u).hostname.toLowerCase().replace(/^www\./, "");
+      } catch {
+        return null;
+      }
+      const title = String(link.t || "").slice(0, 140);
+      return { u: link.u, t: title, p: String(link.p || ""), host, h: (link.u + " " + title).toLowerCase() };
+    })
+    .filter(Boolean);
+  const listed = parsed && Array.isArray(parsed.hosts) ? parsed.hosts : links.map((link) => link.host);
+  fmhyCache = {
+    generatedAt: Number(parsed && parsed.generatedAt) || 0,
+    pages: Number(parsed && parsed.pages) || 0,
+    links,
+    hosts: new Set(listed.map((host) => String(host).toLowerCase().replace(/^www\./, ""))),
+  };
+  return fmhyCache;
+}
+
+function isFmhyHost(host) {
+  const clean = String(host || "").toLowerCase().replace(/^www\./, "");
+  if (!clean) return false;
+  if (fmhyIndex().hosts.has(clean)) return true;
+  return FMHY_HOSTS.some(([entry]) => clean === entry || clean.endsWith("." + entry));
+}
+
+// The fmhy.net links that share the most words with the request; links already
+// pointing at a file count extra, so the site's own listing is searched in
+// every research round beside Archive.org and the web.
+function fmhyMatches(query, limit) {
+  const index = fmhyIndex();
+  const words = researchWords(query);
+  if (!index.links.length || !words.length) return [];
+  const scored = [];
+  for (const link of index.links) {
+    let matched = 0;
+    for (const word of words) if (link.h.includes(word)) matched += 1;
+    if (!matched) continue;
+    let score = matched / words.length;
+    if (FILE_EXT.test(link.u.split("?")[0])) score += 0.35;
+    if (link.t) score += 0.05;
+    scored.push({ link, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map((row) => row.link);
+}
+
+// The FMHY hosts whose listed pages mention the request the most: the research
+// looks inside them with site: queries, so a resource the site lists is reached
+// even when a general search would not surface it.
+function fmhySiteQueries(query, limit) {
+  const index = fmhyIndex();
+  const words = researchWords(query);
+  if (!index.links.length || !words.length) return [];
+  const scores = new Map();
+  for (const link of index.links) {
+    let matched = 0;
+    for (const word of words) if (link.h.includes(word)) matched += 1;
+    if (!matched) continue;
+    scores.set(link.host, (scores.get(link.host) || 0) + matched);
+  }
+  const fixed = new Set(["github.com", "sourceforge.net", "archive.org"]);
+  return [...scores.entries()]
+    .filter(([host]) => !fixed.has(host))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([host]) => "site:" + host + " " + query);
+}
+
 // What kind of file the words ask for: a film, a game, a book, music, a program
 // or a system image. A matching extension is worth extra points in the ranking.
 function wantedExts(query) {
@@ -1237,7 +1324,7 @@ async function candidateFromHit(hit, words, exts) {
     return null;
   }
   if (host === "archive.org") return null;
-  const trusted = FMHY_HOSTS.some(([entry]) => host === entry || host.endsWith("." + entry));
+  const trusted = isFmhyHost(host);
   let direct = rewrittenDirect(hit.url);
   if (!direct && FILE_EXT.test(hit.url.split("?")[0])) direct = hit.url;
   if (!direct && trusted) {
@@ -1394,6 +1481,7 @@ async function deepResearch(query, options = {}) {
   const candidates = new Map();
   const learnings = [];
   const asked = [];
+  const used = { fmhy: 0, archive: 0, web: 0 };
   let rounds = 0;
 
   const add = (candidate) => {
@@ -1407,8 +1495,16 @@ async function deepResearch(query, options = {}) {
     asked.push(planned);
     const siteOnly = /^site:/i.test(planned);
     if (!siteOnly) {
+      // fmhy.net's links first: the site lists the file hosts and tools, so its
+      // own entries are the closest thing to a hand-picked source.
+      for (const link of fmhyMatches(planned, 6)) {
+        if (Date.now() > deadline) break;
+        used.fmhy += 1;
+        add(await candidateFromHit({ url: link.u, title: link.t || link.u }, words, exts));
+      }
       for (const item of (await archiveSearch(planned, 6)).slice(0, 4)) {
         if (Date.now() > deadline) break;
+        used.archive += 1;
         for (const candidate of await archiveCandidates(item, words, exts)) add(candidate);
       }
     }
@@ -1417,6 +1513,7 @@ async function deepResearch(query, options = {}) {
     for (const hit of hits) {
       if (seen.has(hit.url) || Date.now() > deadline) continue;
       seen.add(hit.url);
+      used.web += 1;
       add(await candidateFromHit(hit, words, exts));
     }
     for (const item of best(6)) {
@@ -1428,10 +1525,13 @@ async function deepResearch(query, options = {}) {
   let queries = await planResearchQueries(query, breadth, learnings);
   for (let round = 0; round <= depth; round += 1) {
     rounds = round + 1;
-    // The first round also searches inside the file hosts the resolver knows
-    // (https://fmhy.net/file-tools/#file-hosts), so their pages are looked at
-    // directly instead of waiting to be found by a general search.
-    const plan = round === 0 && queries.length ? queries.concat(["site:github.com " + query, "site:sourceforge.net " + query]) : queries;
+    // The first round also searches inside the hosts fmhy.net lists for this
+    // request, and inside the ones the resolver already names, so their pages
+    // are looked at directly instead of waiting to be found by a general search.
+    const plan =
+      round === 0 && queries.length
+        ? queries.concat(fmhySiteQueries(query, 2), ["site:github.com " + query, "site:sourceforge.net " + query])
+        : queries;
     for (const planned of plan) await searchOne(planned);
     if (round >= depth || Date.now() > deadline) break;
     const top = best(5);
@@ -1489,6 +1589,11 @@ async function deepResearch(query, options = {}) {
     rounds,
     queries: asked,
     learnings: learnings.slice(0, 8),
+    sources: {
+      fmhy: { links: fmhyIndex().links.length, pages: fmhyIndex().pages, checked: used.fmhy },
+      archive: used.archive,
+      web: used.web,
+    },
     took: Date.now() - startedAt,
     results,
   };
@@ -1524,6 +1629,16 @@ http
       const counts = {};
       for (const [, how] of FMHY_HOSTS) counts[how] = (counts[how] || 0) + 1;
       return send(res, 200, { total: FMHY_HOSTS.length, counts, sites: FMHY_HOSTS.map(([host, how]) => ({ host, how })) });
+    }
+    if (url.pathname === "/fmhy") {
+      const index = fmhyIndex();
+      return send(res, 200, {
+        source: "https://fmhy.net",
+        generatedAt: index.generatedAt,
+        pages: index.pages,
+        links: index.links.length,
+        hosts: index.hosts.size,
+      });
     }
     if (url.pathname === "/research") {
       const query = String(url.searchParams.get("q") || "").trim();
