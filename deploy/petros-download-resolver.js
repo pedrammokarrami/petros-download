@@ -1270,27 +1270,140 @@ async function archiveCandidates(item, words, exts) {
   return out.slice(0, 2);
 }
 
-// DuckDuckGo's no-JavaScript page: the links are the uddg parameter of its own
-// redirect, so the real address is decoded out of it.
+// Web search without an API key: the no-JavaScript result pages of the search
+// engines. Each is fetched with a browser's user agent, redirects are followed
+// and the anchors are read without depending on the order of their attributes
+// (DuckDuckGo puts its result links behind a uddg redirect param that has to be
+// decoded back to the real address). What happened on the last searches is kept
+// in webLog, which /web reports so a source that stops answering says why.
+const webLog = [];
+
+function decodeEntities(text) {
+  return String(text || "")
+    .replace(/&amp;/g, "&")
+    .replace(/&#38;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
+function anchorAttr(attrs, name) {
+  const match = new RegExp('(?:^|\\s)' + name + '\\s*=\\s*["\']([^"\']*)["\']', "i").exec(attrs || "");
+  return match ? match[1] : "";
+}
+
+function searchAnchors(html) {
+  const out = [];
+  const re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = re.exec(html))) {
+    const href = anchorAttr(match[1], "href") || anchorAttr(match[1], "data-href");
+    if (!href) continue;
+    const text = decodeEntities(String(match[2]).replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    out.push({ href, cls: anchorAttr(match[1], "class"), text });
+  }
+  return out;
+}
+
+function engineHits(engine, html) {
+  const hits = [];
+  if (engine === "bing") {
+    for (const block of html.match(/<li[^>]+class="[^"]*b_algo[^"]*"[\s\S]*?<\/li>/gi) || []) {
+      const anchor = searchAnchors(block).find((item) => /^https?:\/\//i.test(item.href) || item.href.startsWith("/url?"));
+      if (!anchor) continue;
+      let link = anchor.href.replace(/&amp;/g, "&");
+      const direct = /[?&]u=a1([^&]+)/.exec(link);
+      if (direct) {
+        try {
+          link = decodeURIComponent(direct[1]);
+        } catch {}
+      }
+      if (/^https?:\/\//i.test(link)) {
+        let host = "";
+        try {
+          host = new URL(link).hostname.toLowerCase();
+        } catch {}
+        if (host && !/(^|\.)bing\.com$/i.test(host)) hits.push({ url: link, title: anchor.text.slice(0, 140) });
+      }
+    }
+    return hits;
+  }
+  for (const anchor of searchAnchors(html)) {
+    let link = anchor.href.replace(/&amp;/g, "&").trim();
+    if (link.startsWith("//")) link = "https:" + link;
+    const wrapped = /[?&]uddg=([^&]+)/.exec(link);
+    if (wrapped) {
+      try {
+        link = decodeURIComponent(wrapped[1]);
+      } catch {
+        continue;
+      }
+    } else if (!/(^|\s)result__a(\s|$)/.test(anchor.cls) && !/(^|\s)result-link(\s|$)/.test(anchor.cls)) {
+      continue;
+    }
+    if (!/^https?:\/\//i.test(link)) continue;
+    let host = "";
+    try {
+      host = new URL(link).hostname.toLowerCase();
+    } catch {
+      continue;
+    }
+    if (/(^|\.)duckduckgo\.com$/i.test(host)) continue;
+    hits.push({ url: link, title: anchor.text.slice(0, 140) });
+  }
+  return hits;
+}
+
+async function searchPage(target) {
+  let current = target;
+  for (let hop = 0; hop < 3; hop += 1) {
+    const response = await withTimeout(
+      request(current, {
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+      }),
+      12000,
+      null,
+    );
+    if (!response) return { status: 0, body: "", url: current };
+    if ([301, 302, 303, 307, 308].includes(response.status) && response.headers.location) {
+      const next = locationFrom(response.headers.location, current);
+      if (!next) return { status: response.status, body: "", url: current };
+      current = next;
+      continue;
+    }
+    return { status: response.status, body: response.body || "", url: current };
+  }
+  return { status: 0, body: "", url: current };
+}
+
 async function webSearch(query, limit) {
   const results = [];
-  try {
-    const response = await request("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query), {
-      headers: { "User-Agent": BROWSER_UA, Accept: "text/html" },
-    });
-    if (response.status !== 200) return results;
-    const html = response.body || "";
-    const pattern = /<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-    let match;
-    while ((match = pattern.exec(html)) && results.length < limit) {
-      let link = match[1].replace(/&amp;/g, "&");
-      const wrapped = /[?&]uddg=([^&]+)/.exec(link);
-      if (wrapped) link = decodeURIComponent(wrapped[1]);
-      if (link.startsWith("//")) link = "https:" + link;
-      const title = match[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-      if (/^https?:\/\//i.test(link)) results.push({ url: link, title: title || link.slice(0, 80) });
+  const seen = new Set();
+  const engines = [
+    ["ddg", "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query)],
+    ["lite", "https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(query)],
+    ["bing", "https://www.bing.com/search?q=" + encodeURIComponent(query)],
+  ];
+  for (const [engine, url] of engines) {
+    if (results.length >= limit) break;
+    const page = await searchPage(url);
+    const hits = page.status === 200 && page.body ? engineHits(engine, page.body) : [];
+    webLog.push({ at: Date.now(), engine, query: query.slice(0, 60), status: page.status, bytes: page.body.length, hits: hits.length });
+    if (webLog.length > 24) webLog.splice(0, webLog.length - 24);
+    for (const hit of hits) {
+      if (results.length >= limit) break;
+      if (seen.has(hit.url)) continue;
+      seen.add(hit.url);
+      results.push(hit);
     }
-  } catch {}
+  }
   return results;
 }
 
@@ -1593,6 +1706,7 @@ async function deepResearch(query, options = {}) {
       fmhy: { links: fmhyIndex().links.length, pages: fmhyIndex().pages, checked: used.fmhy },
       archive: used.archive,
       web: used.web,
+      webLog: webLog.slice(-4).map((entry) => ({ engine: entry.engine, status: entry.status, hits: entry.hits })),
     },
     took: Date.now() - startedAt,
     results,
@@ -1639,6 +1753,14 @@ http
         links: index.links.length,
         hosts: index.hosts.size,
       });
+    }
+    if (url.pathname === "/web") {
+      const query = String(url.searchParams.get("q") || "").trim();
+      if (!query) return send(res, 400, { error: "q required" });
+      const since = Date.now();
+      return webSearch(query, Math.max(1, Math.min(10, Number(url.searchParams.get("limit")) || 5)))
+        .then((results) => send(res, 200, { query, results, log: webLog.filter((entry) => entry.at >= since) }))
+        .catch((error) => send(res, 200, { error: String((error && error.message) || error), log: webLog.filter((entry) => entry.at >= since) }));
     }
     if (url.pathname === "/research") {
       const query = String(url.searchParams.get("q") || "").trim();
