@@ -3786,11 +3786,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) wake
 function tickDownloads(now, dt) {
   let totalSpeed = 0;
   let runningCount = 0;
+  let frameBytes = 0;
   for (const job of state.downloads.values()) {
     const rec = rowRefs.get(job.id);
     if (job.status === 'running' && dt > 0) {
       const delta = job.received - (job._lastBytes === undefined ? job.received : job._lastBytes);
       job._lastBytes = job.received;
+      frameBytes += Math.max(0, delta);
       const instant = Math.max(0, delta / dt);
       job.speed = (job.speed || 0) * 0.78 + instant * 0.22;
       if (job.speed < 600) job.speed = 0;
@@ -3807,7 +3809,7 @@ function tickDownloads(now, dt) {
       rec.wave.set(waveState, energy);
     }
   }
-  updateLinkCapacity(totalSpeed, runningCount, now);
+  updateLinkCapacity(totalSpeed, frameBytes, runningCount, now);
   if (now - lastPaint > 120) {
     lastPaint = now;
     for (const job of state.downloads.values()) updateActiveRow(job);
@@ -3815,32 +3817,48 @@ function tickDownloads(now, dt) {
   }
 }
 
-// The line's speed is whatever the running downloads together achieve while
-// nobody is held back: measured when the set of downloads changes and briefly
-// every 20 seconds, so the percentages always split the real bandwidth.
-function updateLinkCapacity(totalSpeed, runningCount, now) {
+// The line's speed is what the running downloads together really receive while
+// nobody is held back. The caps are lifted for a moment when the set of
+// downloads changes (and briefly every 20 seconds) and the bytes that arrived
+// over that whole window are averaged, so a burst in a buffer cannot pass for a
+// faster line.
+function updateLinkCapacity(totalSpeed, frameBytes, runningCount, now) {
+  const beginProbe = () => {
+    state.linkProbeAt = now;
+    state.linkProbeUntil = now + 1800;
+    state.linkProbeStart = now;
+    state.linkProbeBytes = 0;
+    state.linkProbeOpen = true;
+  };
   if (runningCount !== state.linkJobs) {
     state.linkJobs = runningCount;
     state.linkCapacity = 0;
-    state.linkProbeAt = now;
-    state.linkProbeUntil = now + 1500;
+    beginProbe();
   }
-  if (runningCount > 0 && now - (state.linkProbeAt || 0) > 20000) {
-    state.linkProbeAt = now;
-    state.linkProbeUntil = now + 2000;
+  if (runningCount === 0) {
+    if (now - (state.linkProbeAt || 0) > 60000) state.linkCapacity = 0;
+    return;
   }
+  if (now - (state.linkProbeAt || 0) > 20000) beginProbe();
   if (now < (state.linkProbeUntil || 0)) {
-    state.linkCapacity = Math.max(state.linkCapacity || 0, totalSpeed);
-  } else if (totalSpeed > (state.linkCapacity || 0)) {
-    state.linkCapacity = totalSpeed;
+    state.linkProbeBytes = (state.linkProbeBytes || 0) + frameBytes;
+    return;
   }
-  if (runningCount === 0 && now - (state.linkProbeAt || 0) > 60000) state.linkCapacity = 0;
+  if (state.linkProbeOpen) {
+    state.linkProbeOpen = false;
+    const seconds = Math.max(0.4, (now - (state.linkProbeStart || now)) / 1000);
+    const measured = (state.linkProbeBytes || 0) / seconds;
+    if (measured > 4096) state.linkCapacity = measured;
+  }
+  if (totalSpeed > (state.linkCapacity || 0) * 1.3) state.linkCapacity = totalSpeed;
 }
 
 // The speed this download is allowed, from its share among the running ones.
 // A download with no share set counts as 100, so two untouched downloads split
 // the line equally, and 80/5/15 gives each exactly that part of the line.
 function bandwidthBudget(job) {
+  // While the line is being measured the caps are off.
+  if (performance.now() < (state.linkProbeUntil || 0)) return 0;
   const capacity = state.linkCapacity || 0;
   if (!(capacity > 0)) return 0;
   const running = [];
