@@ -38,6 +38,7 @@ CI from `cargo metadata`/`cargo deny` once the dependency set grows beyond this 
 | `yt-dlp` | Unlicense (public domain) | optional **external process** invoked by a media adapter | none (separate process, unmodified) |
 | FFmpeg | LGPL-2.1-or-later (LGPL build) or GPL-2.0-or-later (GPL build, e.g. with `--enable-gpl`) | optional **external binary** used to merge separate audio/video streams | none for our MIT code; we do not link FFmpeg. Distributors must honour the licence of whichever FFmpeg build they ship or point users to |
 | OpenSSH / `russh` (SFTP) | BSD / Apache-2.0 | optional adapter for SFTP | none |
+| [dzhng/deep-research](https://github.com/dzhng/deep-research) | MIT | the iterative query → search → learn → deepen loop in `deploy/petros-download-resolver.js` was adapted from it (no code from its dependencies is linked; the repository is cloned beside this project as `deep-research/`) | none (permissive; attribution kept here and in the resolver source) |
 
 Notes on copyleft:
 

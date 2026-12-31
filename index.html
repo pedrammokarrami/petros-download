@@ -1713,6 +1713,30 @@
     box-shadow: var(--shadow-btn-subtle);
   }
   .mode-btn[aria-pressed="true"] { color: #ffe2b0; background: rgba(216, 155, 72, 0.16); border-color: rgba(242, 190, 107, 0.55); }
+  /* ============================================================
+     v1.3 — deep search: the visitor writes what they want and the
+     resolver researches the file hosts for the best matching files.
+     ============================================================ */
+  .deep-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; }
+  .deep-form input {
+    flex: 1 1 160px; min-width: 0; height: 44px; padding: 0 14px; border-radius: 14px;
+    font: inherit; font-size: 14px; color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-neutral);
+  }
+  .deep-form input:focus { outline: none; border-color: rgba(242, 190, 107, 0.55); }
+  .deep-depth {
+    height: 44px; padding: 0 10px; border-radius: 14px; font: inherit; font-size: 12.5px;
+    color: var(--text-primary); background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-neutral);
+  }
+  .deep-go {
+    height: 44px; padding: 0 16px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700;
+    color: #ffe2b0; background: rgba(216, 155, 72, 0.16); border: 1px solid rgba(242, 190, 107, 0.5);
+    box-shadow: var(--shadow-btn-subtle);
+  }
+  .deep-go:disabled { opacity: 0.55; cursor: progress; }
+  .deep-status { margin: 10px 2px 0; font-size: 12.5px; color: var(--text-secondary); }
+  .deep-status[hidden] { display: none; }
+  .deep-why { color: #f2be6b; }
 </style>
 </head>
 <body>
@@ -1824,6 +1848,30 @@
         <div class="panel-body">
           <div class="rows" id="searchRows"></div>
           <p class="empty" id="searchEmpty" data-i18n="emptySearch"></p>
+        </div>
+      </div>
+      </div>
+
+      <div class="panel-cut" style="margin-top:16px">
+      <div class="panel panel--plain glass enter" style="--from: translate3d(0,18px,0); --d: 120ms">
+        <span class="panel-bg" aria-hidden="true"></span>
+        <header class="panel-head">
+          <h2 data-i18n="deepTitle"></h2>
+          <span class="group-count" id="deepCount">0</span>
+        </header>
+        <div class="panel-body">
+          <form class="deep-form" id="deepForm">
+            <input id="deepInput" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="deepPlaceholder" />
+            <select id="deepDepth" class="deep-depth" data-i18n-aria="deepDepthLabel">
+              <option value="1" data-i18n="deepQuick"></option>
+              <option value="2" selected data-i18n="deepDeep"></option>
+              <option value="3" data-i18n="deepDeeper"></option>
+            </select>
+            <button type="submit" class="deep-go" id="deepBtn" data-i18n="deepGo"></button>
+          </form>
+          <p class="deep-status" id="deepStatus" hidden></p>
+          <div class="rows" id="deepRows"></div>
+          <p class="empty" id="deepEmpty" data-i18n="deepEmpty"></p>
         </div>
       </div>
       </div>
@@ -1992,6 +2040,11 @@ const STRINGS = {
     schedule: 'Schedule', scheduleAt: 'Start at', scheduleNow: 'Start now', startsAt: 'Starts', status_scheduled: 'Scheduled',
     bandwidth: 'Bandwidth share', shareAuto: 'Auto',
     speedMode: 'Speed', speedAuto: 'Auto (AI)', connections: 'connections',
+    deepTitle: 'Deep search', deepPlaceholder: 'Describe the file you want (name, subject, kind)', deepGo: 'Research',
+    deepDepthLabel: 'How deep to search', deepQuick: 'Quick', deepDeep: 'Deep', deepDeeper: 'Deeper',
+    deepEmpty: 'Write what you want to find — the research looks through the file hosts for the best matching files.',
+    deepSearching: 'Researching the file hosts…', deepNoResults: 'Nothing downloadable found for that request.',
+    deepFound: 'best files found', deepDownload: 'Download this file',
     nav_home: 'Downloads', nav_search: 'Search', nav_files: 'Files', nav_settings: 'Settings',
     searchPlaceholder: 'Search downloads and files',
     emptySearch: 'Nothing matches yet — type a name to search.',
@@ -2053,6 +2106,11 @@ const STRINGS = {
     schedule: 'زمان‌بندی', scheduleAt: 'شروع در', scheduleNow: 'همین حالا', startsAt: 'شروع', status_scheduled: 'زمان‌بندی‌شده',
     bandwidth: 'سهم پهنای باند', shareAuto: 'خودکار',
     speedMode: 'سرعت', speedAuto: 'خودکار (AI)', connections: 'اتصال',
+    deepTitle: 'جستجوی عمیق', deepPlaceholder: 'بنویس چه فایلی می‌خواهی (نام، موضوع، نوع)', deepGo: 'جستجو کن',
+    deepDepthLabel: 'عمق جستجو', deepQuick: 'سریع', deepDeep: 'عمیق', deepDeeper: 'بسیار عمیق',
+    deepEmpty: 'بنویس دنبال چه هستی — جستجو میان هاست‌های فایل می‌گردد و بهترین فایل‌های منطبق را پیدا می‌کند.',
+    deepSearching: 'دارد هاست‌های فایل را می‌کاود…', deepNoResults: 'چیزی برای دانلود پیدا نشد.',
+    deepFound: 'بهترین فایل پیدا شد', deepDownload: 'دانلود این فایل',
     nav_home: 'دانلودها', nav_search: 'جستجو', nav_files: 'فایل‌ها', nav_settings: 'تنظیمات',
     searchPlaceholder: 'جستجو در دانلودها و فایل‌ها',
     emptySearch: 'چیزی پیدا نشد — نامی تایپ کن.',
@@ -2426,6 +2484,7 @@ function applyLanguage() {
   renderChips();
   renderFileLists();
   renderSearch();
+  renderDeep();
   updateActiveRowLabels();
   syncSpeedChip();
   updateSpeedPill(lastTotalSpeed, lastRunningCount);
@@ -3718,15 +3777,109 @@ function cancelJob(job) {
   renderSearch();
 }
 
-function startDownload(rawUrl) {
+/* ----------------------------------------------------------- deep search */
+// The resolver researches the file hosts for the words the visitor writes
+// (its /research endpoint runs the deep-research loop over Archive.org and the
+// web), and every file it brings back can be downloaded in one tap.
+const deepState = { results: [], busy: false, asked: '' };
+
+function renderDeep() {
+  const list = $('#deepRows');
+  const empty = $('#deepEmpty');
+  const count = $('#deepCount');
+  if (!list || !empty) return;
+  list.replaceChildren();
+  const results = deepState.results;
+  if (count) count.textContent = num(results.length);
+  if (!results.length) {
+    empty.hidden = false;
+    empty.textContent = deepState.asked && !deepState.busy ? t('deepNoResults') : t('deepEmpty');
+    return;
+  }
+  empty.hidden = true;
+  for (const result of results.slice(0, 12)) {
+    const el = document.createElement('article');
+    el.className = 'row-card glass enter';
+    el.dataset.state = 'done';
+    el.style.setProperty('--from', 'translate3d(0,18px,0) scale(.97)');
+    el.style.setProperty('--d', '0ms');
+    el.innerHTML = ''
+      + '<div class="row-top">'
+      + '  <div class="row-id"><span class="row-name"></span><span class="row-sub"><span class="sub-size"></span><span class="sub-why deep-why"></span></span></div>'
+      + '  <button class="orb-btn action" type="button"></button>'
+      + '</div>';
+    el.querySelector('.row-name').textContent = result.name || result.title || result.direct;
+    el.querySelector('.sub-size').textContent = [result.size > 0 ? fmtBytes(result.size) : '', result.host || '']
+      .filter(Boolean)
+      .join(' · ');
+    el.querySelector('.sub-why').textContent = result.reason || '';
+    const button = el.querySelector('.action');
+    button.innerHTML = ICON.download;
+    button.setAttribute('aria-label', t('deepDownload'));
+    button.addEventListener('click', () => downloadResearch(result));
+    list.append(el);
+  }
+}
+
+async function downloadResearch(result) {
+  const direct = result.direct || result.url;
+  if (!direct) return;
+  // Straight from the host when it lets the page read it, through our own
+  // proxy when it does not.
+  const link = (await directReadable(direct)) ? direct : './api/media?url=' + encodeURIComponent(direct);
+  startDownload(link, result.name || '');
+}
+
+async function runDeepResearch() {
+  const input = $('#deepInput');
+  const button = $('#deepBtn');
+  const status = $('#deepStatus');
+  const query = input ? input.value.trim() : '';
+  if (!query || deepState.busy) return;
+  deepState.busy = true;
+  deepState.asked = query;
+  deepState.results = [];
+  if (button) button.disabled = true;
+  if (status) {
+    status.hidden = false;
+    status.textContent = t('deepSearching') + ' «' + query + '»';
+  }
+  renderDeep();
+  try {
+    const depth = $('#deepDepth') ? $('#deepDepth').value : '2';
+    const response = await fetch(
+      './api/research?q=' + encodeURIComponent(query) + '&depth=' + encodeURIComponent(depth) + '&breadth=3&_=' + Date.now(),
+      { cache: 'no-store', signal: AbortSignal.timeout(150000) },
+    );
+    const payload = await response.json().catch(() => null);
+    deepState.results = payload && Array.isArray(payload.results) ? payload.results : [];
+    if (status) {
+      if (payload && payload.error) status.textContent = String(payload.error);
+      else if (deepState.results.length) {
+        const took = Math.round(((payload && payload.took) || 0) / 100) / 10;
+        status.textContent = num(deepState.results.length) + ' ' + t('deepFound') + ' · ' + took + 's';
+      } else status.textContent = t('deepNoResults');
+    }
+  } catch {
+    deepState.results = [];
+    if (status) status.textContent = t('deepNoResults');
+  } finally {
+    deepState.busy = false;
+    if (button) button.disabled = false;
+    renderDeep();
+  }
+}
+
+function startDownload(rawUrl, nameHint) {
   const url = String(rawUrl || '').trim();
   if (!url) return;
   wake();
   const when = schedTime && schedTime > Date.now() ? schedTime : 0;
+  const name = nameHint || nameFromUrl(url);
   const job = {
     id: uid(),
     url,
-    name: nameFromUrl(url),
+    name,
     total: 0,
     received: 0,
     status: when ? 'scheduled' : 'probing',
@@ -3739,7 +3892,7 @@ function startDownload(rawUrl) {
     connections: CONNECTIONS,
     // A scheduled download starts with no user gesture in hand, so it does not
     // ask for a save location when it is added; it uses the page's storage.
-    picker: when ? null : pickSaveTarget(nameFromUrl(url)),
+    picker: when ? null : pickSaveTarget(name),
     type: '',
     speed: 0,
     prep: 0,
@@ -4340,6 +4493,14 @@ $('#searchInput').addEventListener('input', (event) => {
   renderSearch();
 });
 $('#searchForm').addEventListener('submit', (event) => event.preventDefault());
+
+const deepForm = $('#deepForm');
+if (deepForm) {
+  deepForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runDeepResearch();
+  });
+}
 
 for (const btn of $$('.dock-btn')) btn.addEventListener('click', () => switchView(btn.dataset.nav));
 

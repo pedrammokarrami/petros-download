@@ -642,6 +642,7 @@ function rangedHead(target) {
           status: response.statusCode || 0,
           type: String(response.headers["content-type"] || ""),
           length: response.headers["content-length"] ? String(response.headers["content-length"]) : "",
+          range: response.headers["content-range"] ? String(response.headers["content-range"]) : "",
           location: response.headers.location ? String(response.headers.location) : "",
         });
         response.resume();
@@ -1045,6 +1046,454 @@ async function resolveAny(target, wantAi) {
   throw pageError;
 }
 
+// ------------------------------------------------------------- deep research
+// The deep-research loop of https://github.com/dzhng/deep-research (MIT, cloned
+// beside this project as deep-research/) adapted to finding files, with no
+// extra dependencies: the visitor's words become several search queries
+// (breadth), each query is searched on Archive.org and on the web, every hit is
+// read for a real file a ranged request confirms, what was found steers the
+// next round (depth), and the files are then ranked by how well they answer the
+// request. The Petros AI gateway plans the queries and orders the shortlist
+// when it answers; every step has a plain fallback, so research still works
+// without it. Setting FIRECRAWL_KEY adds Firecrawl's search as a source.
+const RESEARCH_DEADLINE_MS = Number(process.env.PETROS_RESEARCH_DEADLINE_MS || 55000);
+const FIRECRAWL_KEY = process.env.FIRECRAWL_KEY || process.env.FIRECRAWL_API_KEY || "";
+const FILE_EXT = /\.(zip|rar|7z|tar|gz|bz2|xz|zst|iso|img|apk|exe|msi|deb|rpm|dmg|ipa|mp4|mkv|avi|mov|webm|mp3|flac|wav|ogg|m4a|pdf|epub|mobi|cbz|cbr|bin|torrent)$/i;
+const RESEARCH_STOP = new Set([
+  "the", "and", "for", "with", "from", "that", "this", "are", "was", "not", "you", "all", "http", "https",
+  "www", "com", "download", "free", "best", "full", "file", "files", "دارد", "برای", "این", "آن", "یک", "از",
+  "به", "در", "را", "که", "با", "همه", "می", "های", "است", "شد",
+]);
+
+function humanSize(bytes) {
+  const size = Number(bytes) || 0;
+  if (size < 1024) return size + " B";
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = size / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return (value >= 10 ? Math.round(value) : value.toFixed(1)) + " " + units[unit];
+}
+
+function researchWords(text) {
+  const words = String(text || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return [...new Set(words.filter((word) => word.length >= 2 && !RESEARCH_STOP.has(word)))];
+}
+
+// What kind of file the words ask for: a film, a game, a book, music, a program
+// or a system image. A matching extension is worth extra points in the ranking.
+function wantedExts(query) {
+  const q = String(query || "").toLowerCase();
+  const groups = [
+    [/(movie|film|video|clip|episode|series|فیلم|سریال|ویدیو|انیمیشن)/, ["mp4", "mkv", "avi", "mov", "webm"]],
+    [/(game|rom|playstation|xbox|nintendo|بازی)/, ["iso", "zip", "rar", "7z", "bin", "chd"]],
+    [/(book|ebook|pdf|manual|magazine|کتاب|مجله|راهنما)/, ["pdf", "epub", "mobi", "cbz", "cbr"]],
+    [/(music|song|album|soundtrack|آهنگ|موسیقی|آلبوم)/, ["mp3", "flac", "wav", "ogg", "m4a"]],
+    [/(app|software|program|installer|apk|برنامه|نرم.?افزار)/, ["apk", "exe", "msi", "dmg", "deb", "rpm", "zip"]],
+    [/(linux|ubuntu|debian|windows|distro|سیستم.?عامل|ایزو)/, ["iso", "img", "tar", "gz", "xz", "zip"]],
+  ];
+  const out = new Set();
+  for (const [pattern, exts] of groups) if (pattern.test(q)) for (const ext of exts) out.add(ext);
+  return out;
+}
+
+function scoreCandidate(candidate, words, exts) {
+  const haystack = ((candidate.title || "") + " " + (candidate.name || "")).toLowerCase();
+  const matched = words.filter((word) => haystack.includes(word)).length;
+  const ext = ((/\.([a-z0-9]{2,8})$/i.exec(candidate.name || "") || [])[1] || "").toLowerCase();
+  let score = 0;
+  if (words.length) score += (matched / words.length) * 60;
+  if (words.length && matched === words.length) score += 10;
+  if (ext && exts.has(ext)) score += 18;
+  if (candidate.downloads > 0) score += Math.min(12, Math.log10(candidate.downloads + 1) * 3);
+  if (candidate.verified) score += 8;
+  if (candidate.trusted) score += 4;
+  if (candidate.size > 0) score += 2;
+  if (/(sample|trailer|screenshot|\.nfo|\.txt|cover)/i.test(candidate.name || "")) score -= 12;
+  if (/(^|[/_.-])(part\s*\d+|cd\s*\d+)([/_.-]|$)/i.test(candidate.name || "")) score -= 3;
+  return Math.round(score * 10) / 10;
+}
+
+function describeCandidate(candidate, words) {
+  const haystack = ((candidate.title || "") + " " + (candidate.name || "")).toLowerCase();
+  const matched = words.filter((word) => haystack.includes(word)).length;
+  const parts = [];
+  if (words.length) parts.push(matched + "/" + words.length + " words");
+  if (candidate.size > 0) parts.push(humanSize(candidate.size));
+  if (candidate.host) parts.push(candidate.host);
+  return parts.join(" · ");
+}
+
+async function archiveSearch(query, limit) {
+  const target =
+    "https://archive.org/advancedsearch.php?q=" +
+    encodeURIComponent(query) +
+    "&fl[]=identifier&fl[]=title&fl[]=downloads&fl[]=mediatype&rows=" +
+    limit +
+    "&page=1&sort[]=downloads+desc&output=json";
+  try {
+    const response = await request(target, { headers: { "User-Agent": BROWSER_UA } });
+    if (response.status !== 200) return [];
+    const docs = ((JSON.parse(response.body).response || {}).docs || []).slice(0, limit);
+    return docs
+      .map((doc) => ({
+        identifier: String(doc.identifier || ""),
+        title: Array.isArray(doc.title) ? doc.title.join(" ") : String(doc.title || doc.identifier || ""),
+        downloads: Number(doc.downloads) || 0,
+        mediatype: String(doc.mediatype || ""),
+      }))
+      .filter((item) => item.identifier);
+  } catch {
+    return [];
+  }
+}
+
+async function archiveCandidates(item, words, exts) {
+  const out = [];
+  try {
+    const meta = await request("https://archive.org/metadata/" + encodeURIComponent(item.identifier), {
+      headers: { "User-Agent": BROWSER_UA },
+    });
+    if (meta.status !== 200) return out;
+    const json = JSON.parse(meta.body);
+    const metaTitle = json.metadata && json.metadata.title;
+    const title = Array.isArray(metaTitle) ? metaTitle.join(" ") : String(metaTitle || item.title || item.identifier);
+    for (const file of Array.isArray(json.files) ? json.files : []) {
+      const name = String((file && file.name) || "");
+      const size = Number(file && file.size) || 0;
+      if (!name || !(size > 0) || !FILE_EXT.test(name)) continue;
+      const candidate = {
+        title: title || name,
+        name,
+        direct: "https://archive.org/download/" + encodeURIComponent(item.identifier) + "/" + encodeURIComponent(name),
+        size,
+        host: "archive.org",
+        source: "archive.org",
+        downloads: item.downloads,
+        trusted: true,
+      };
+      candidate.score = scoreCandidate(candidate, words, exts);
+      out.push(candidate);
+    }
+  } catch {}
+  out.sort((a, b) => b.score - a.score);
+  return out.slice(0, 2);
+}
+
+// DuckDuckGo's no-JavaScript page: the links are the uddg parameter of its own
+// redirect, so the real address is decoded out of it.
+async function webSearch(query, limit) {
+  const results = [];
+  try {
+    const response = await request("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query), {
+      headers: { "User-Agent": BROWSER_UA, Accept: "text/html" },
+    });
+    if (response.status !== 200) return results;
+    const html = response.body || "";
+    const pattern = /<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    let match;
+    while ((match = pattern.exec(html)) && results.length < limit) {
+      let link = match[1].replace(/&amp;/g, "&");
+      const wrapped = /[?&]uddg=([^&]+)/.exec(link);
+      if (wrapped) link = decodeURIComponent(wrapped[1]);
+      if (link.startsWith("//")) link = "https:" + link;
+      const title = match[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (/^https?:\/\//i.test(link)) results.push({ url: link, title: title || link.slice(0, 80) });
+    }
+  } catch {}
+  return results;
+}
+
+async function firecrawlSearch(query, limit) {
+  if (!FIRECRAWL_KEY) return [];
+  try {
+    const response = await request("https://api.firecrawl.dev/v1/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + FIRECRAWL_KEY, "User-Agent": BROWSER_UA },
+      body: JSON.stringify({ query, limit, timeout: 15000 }),
+    });
+    if (response.status >= 400) return [];
+    const payload = JSON.parse(response.body);
+    return (Array.isArray(payload.data) ? payload.data : [])
+      .map((item) => ({ url: String(item.url || ""), title: String(item.title || item.url || "") }))
+      .filter((item) => /^https?:\/\//i.test(item.url));
+  } catch {
+    return [];
+  }
+}
+
+function withTimeout(promise, ms, fallback) {
+  return Promise.race([promise, new Promise((done) => setTimeout(() => done(fallback), ms))]).catch(() => fallback);
+}
+
+async function candidateFromHit(hit, words, exts) {
+  let host = "";
+  try {
+    host = new URL(hit.url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+  if (host === "archive.org") return null;
+  const trusted = FMHY_HOSTS.some(([entry]) => host === entry || host.endsWith("." + entry));
+  let direct = rewrittenDirect(hit.url);
+  if (!direct && FILE_EXT.test(hit.url.split("?")[0])) direct = hit.url;
+  if (!direct && trusted) {
+    try {
+      const known = await withTimeout(resolveKnownHost(hit.url), 8000, null);
+      if (known && known.url) direct = known.url;
+    } catch {}
+  }
+  if (!direct) return null;
+  const good = await withTimeout(probeDirect(direct), 9000, "");
+  if (!good) return null;
+  const name = nameFromDirect(good, "");
+  if (!name || !FILE_EXT.test(name)) return null;
+  const candidate = {
+    title: hit.title || name,
+    name,
+    direct: good,
+    size: 0,
+    host: siteFor(host).site || host,
+    source: "web",
+    downloads: 0,
+    trusted,
+    verified: true,
+  };
+  candidate.score = scoreCandidate(candidate, words, exts);
+  return candidate;
+}
+
+async function askAiText(system, prompt, timeoutMs, maxTokens) {
+  try {
+    const body = JSON.stringify({
+      model: AI_MODEL,
+      temperature: 0.2,
+      max_tokens: maxTokens || 500,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: prompt },
+      ],
+    });
+    const response = await withTimeout(
+      request(AI_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer petros-download" },
+        body,
+      }),
+      timeoutMs || 12000,
+      null,
+    );
+    if (!response || response.status >= 400) return "";
+    const payload = JSON.parse(response.body);
+    const choice = payload && payload.choices && payload.choices[0];
+    return String((choice && choice.message && choice.message.content) || "");
+  } catch {
+    return "";
+  }
+}
+
+function parseQueryList(text) {
+  const match = /\[[\s\S]*\]/.exec(text || "");
+  if (!match) return [];
+  try {
+    const parsed = JSON.parse(match[0]);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((item) => (typeof item === "string" ? item : item && item.query))
+      .map((item) => String(item || "").trim().slice(0, 140))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+async function planResearchQueries(query, breadth, learnings) {
+  const text = await askAiText(
+    "You plan searches for finding downloadable files. Answer with a JSON array of search strings only.",
+    "The visitor wants to find and download files for: <request>" +
+      query +
+      "</request>\n" +
+      (learnings.length ? "Already found: " + learnings.slice(0, 8).join(" | ") + "\n" : "") +
+      "Write at most " +
+      breadth +
+      " short, different search queries that would find the actual files (archives, disc images, videos, books, programs). No explanation, JSON array of strings only.",
+    6000,
+    300,
+  );
+  const planned = parseQueryList(text);
+  if (planned.length) return [...new Set(planned)].slice(0, breadth);
+  const fallback = [query, "title:(" + query + ")", query + " file type"];
+  for (const learning of learnings.slice(0, 2)) fallback.push(learning);
+  return [...new Set(fallback.map((item) => String(item).trim()).filter(Boolean))].slice(0, breadth);
+}
+
+async function nextResearchQueries(query, found, breadth) {
+  const titles = found.slice(0, 8).map((item) => item.title || item.name);
+  const count = Math.max(1, Math.ceil(breadth / 2));
+  const text = await askAiText(
+    "You continue a deep research on which files to download. Answer with a JSON array of search strings only.",
+    "Original request: <request>" +
+      query +
+      "</request>\nFiles found so far: " +
+      JSON.stringify(titles).slice(0, 1500) +
+      "\nWrite at most " +
+      count +
+      " new, more specific search queries that would find better or missing files for the request. JSON array of strings only.",
+    9000,
+    250,
+  );
+  const planned = parseQueryList(text);
+  if (planned.length) return [...new Set(planned)].slice(0, count);
+  const words = new Set(researchWords(query));
+  const out = [];
+  for (const title of titles.slice(0, 2)) {
+    const extra = researchWords(title).filter((word) => !words.has(word)).slice(0, 3);
+    if (extra.length) out.push((query + " " + extra.join(" ")).slice(0, 120));
+  }
+  return [...new Set(out)].slice(0, count);
+}
+
+async function rankWithAi(query, list) {
+  if (!list.length) return null;
+  const lines = list
+    .map((item, index) => index + ". " + item.name + " | " + (item.title || "") + " | " + (item.size || "?") + " bytes | " + item.host)
+    .join("\n");
+  const text = await askAiText(
+    "You rank files for download by how well they answer the visitor's request. Answer with JSON only.",
+    "Request: <request>" +
+      query +
+      "</request>\nCandidates:\n" +
+      lines.slice(0, 4000) +
+      '\nAnswer with a JSON array of {"i": <index>, "score": <0-100>, "why": "<short reason>"} for the best candidates, best first, at most ' +
+      Math.min(10, list.length) +
+      " entries.",
+    10000,
+    700,
+  );
+  const match = /\[[\s\S]*\]/.exec(text || "");
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[0]);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter((row) => row && list[Number(row.i)]);
+  } catch {
+    return null;
+  }
+}
+
+async function deepResearch(query, options = {}) {
+  const breadth = Math.max(1, Math.min(6, Number(options.breadth) || 3));
+  const depth = Math.max(0, Math.min(3, Number(options.depth) || 1));
+  const startedAt = Date.now();
+  const deadline = startedAt + RESEARCH_DEADLINE_MS;
+  const words = researchWords(query);
+  const exts = wantedExts(query);
+  const candidates = new Map();
+  const learnings = [];
+  const asked = [];
+  let rounds = 0;
+
+  const add = (candidate) => {
+    if (!candidate || !candidate.direct) return;
+    const old = candidates.get(candidate.direct);
+    if (!old || candidate.score > old.score) candidates.set(candidate.direct, candidate);
+  };
+  const best = (count) => [...candidates.values()].sort((a, b) => b.score - a.score).slice(0, count);
+  const searchOne = async (planned) => {
+    if (Date.now() > deadline) return;
+    asked.push(planned);
+    const siteOnly = /^site:/i.test(planned);
+    if (!siteOnly) {
+      for (const item of (await archiveSearch(planned, 6)).slice(0, 4)) {
+        if (Date.now() > deadline) break;
+        for (const candidate of await archiveCandidates(item, words, exts)) add(candidate);
+      }
+    }
+    const hits = [...(await firecrawlSearch(planned, 5)), ...(await webSearch(planned, 6))];
+    const seen = new Set();
+    for (const hit of hits) {
+      if (seen.has(hit.url) || Date.now() > deadline) continue;
+      seen.add(hit.url);
+      add(await candidateFromHit(hit, words, exts));
+    }
+    for (const item of best(6)) {
+      const note = String(item.title || item.name || "").replace(/\s+/g, " ").slice(0, 140);
+      if (note && !learnings.includes(note)) learnings.push(note);
+    }
+  };
+
+  let queries = await planResearchQueries(query, breadth, learnings);
+  for (let round = 0; round <= depth; round += 1) {
+    rounds = round + 1;
+    // The first round also searches inside the file hosts the resolver knows
+    // (https://fmhy.net/file-tools/#file-hosts), so their pages are looked at
+    // directly instead of waiting to be found by a general search.
+    const plan = round === 0 && queries.length ? queries.concat(["site:github.com " + query, "site:sourceforge.net " + query]) : queries;
+    for (const planned of plan) await searchOne(planned);
+    if (round >= depth || Date.now() > deadline) break;
+    const top = best(5);
+    if (!top.length) break;
+    queries = await nextResearchQueries(query, top, breadth);
+    if (!queries.length) break;
+  }
+
+  const shortlist = best(16);
+  const ordered = [];
+  const rank = await withTimeout(rankWithAi(query, shortlist), 9000, null);
+  if (Array.isArray(rank) && rank.length) {
+    const used = new Set();
+    for (const row of rank) {
+      const index = Number(row.i);
+      if (used.has(index) || !shortlist[index]) continue;
+      used.add(index);
+      shortlist[index].score = Math.round((Number(row.score) || 0) + shortlist[index].score * 0.2);
+      shortlist[index].why = String(row.why || "").slice(0, 160);
+      ordered.push(shortlist[index]);
+    }
+    for (let index = 0; index < shortlist.length; index += 1) {
+      if (!used.has(index)) ordered.push(shortlist[index]);
+    }
+    ordered.sort((a, b) => Number(Boolean(b.why)) - Number(Boolean(a.why)) || b.score - a.score);
+  } else {
+    ordered.push(...shortlist);
+  }
+
+  const results = [];
+  for (const item of ordered.slice(0, 12)) {
+    if (!(item.size > 0) && Date.now() < deadline) {
+      const head = await withTimeout(rangedHead(item.direct), 6000, null);
+      const size = head ? Number((/\/(\d+)\s*$/.exec(head.range || "") || [])[1] || 0) || Number(head.length) || 0 : 0;
+      if (size > 0) item.size = size;
+    }
+    results.push({
+      title: item.title || item.name,
+      name: item.name,
+      direct: item.direct,
+      url: mediaUrlFor(item.direct),
+      size: item.size || 0,
+      host: item.host || "",
+      source: item.source || "",
+      score: Math.round(item.score || 0),
+      downloads: item.downloads || 0,
+      reason: item.why || describeCandidate(item, words),
+    });
+  }
+
+  return {
+    query,
+    breadth,
+    depth,
+    rounds,
+    queries: asked,
+    learnings: learnings.slice(0, 8),
+    took: Date.now() - startedAt,
+    results,
+  };
+}
+
 http
   .createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
@@ -1075,6 +1524,17 @@ http
       const counts = {};
       for (const [, how] of FMHY_HOSTS) counts[how] = (counts[how] || 0) + 1;
       return send(res, 200, { total: FMHY_HOSTS.length, counts, sites: FMHY_HOSTS.map(([host, how]) => ({ host, how })) });
+    }
+    if (url.pathname === "/research") {
+      const query = String(url.searchParams.get("q") || "").trim();
+      if (!query) return send(res, 400, { error: "q required" });
+      if (query.length > 200) return send(res, 400, { error: "q too long" });
+      return deepResearch(query, {
+        breadth: url.searchParams.get("breadth"),
+        depth: url.searchParams.get("depth"),
+      })
+        .then((answer) => send(res, 200, answer))
+        .catch((error) => send(res, 200, { error: String((error && error.message) || error) }));
     }
     if (url.pathname === "/probe") {
       const target = url.searchParams.get("url") || "";
