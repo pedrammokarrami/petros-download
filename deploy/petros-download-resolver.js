@@ -1331,7 +1331,7 @@ function engineHits(engine, html) {
     } catch {
       return false;
     }
-    if (!host || /(^|\.)(bing\.com|yahoo\.com|mojeek\.com|duckduckgo\.com|microsoft\.com|msn\.com)$/i.test(host)) return false;
+    if (!host || /(^|\.)(bing\.com|yahoo\.com|mojeek\.com|duckduckgo\.com|microsoft\.com|msn\.com|brave\.com|ecosia\.org|startpage\.com|marginalia\.nu|searx\.be)$/i.test(host)) return false;
     const text = decodeEntities(String(title || "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
     if (!text || text.length < 3 || seen.has(link)) return false;
     seen.add(link);
@@ -1403,7 +1403,7 @@ function genericHits(html) {
     } catch {
       continue;
     }
-    if (!host || /(^|\.)(bing\.com|yahoo\.com|mojeek\.com|duckduckgo\.com|microsoft\.com|msn\.com)$/i.test(host)) continue;
+    if (!host || /(^|\.)(bing\.com|yahoo\.com|mojeek\.com|duckduckgo\.com|microsoft\.com|msn\.com|brave\.com|ecosia\.org|startpage\.com|marginalia\.nu|searx\.be)$/i.test(host)) continue;
     if (seen.has(link)) continue;
     seen.add(link);
     hits.push({ url: link, title: anchor.text.slice(0, 140) });
@@ -1463,7 +1463,7 @@ async function searchPage(target) {
   return { status: 0, body: "", url: current };
 }
 
-async function webSearch(query, limit) {
+async function webSearch(query, limit, only) {
   const results = [];
   const seen = new Set();
   // Bing and Yahoo answer from the server's region; Mojeek and the DuckDuckGo
@@ -1472,9 +1472,13 @@ async function webSearch(query, limit) {
     ["bing", "https://www.bing.com/search?q=" + encodeURIComponent(query) + "&mkt=en-US&setlang=en"],
     ["yahoo", "https://search.yahoo.com/search?p=" + encodeURIComponent(query)],
     ["mojeek", "https://www.mojeek.com/search?q=" + encodeURIComponent(query)],
+    ["brave", "https://search.brave.com/search?q=" + encodeURIComponent(query)],
+    ["ecosia", "https://www.ecosia.org/search?q=" + encodeURIComponent(query)],
+    ["marginalia", "https://search.marginalia.nu/search?query=" + encodeURIComponent(query)],
+    ["searx", "https://searx.be/search?q=" + encodeURIComponent(query)],
     ["ddg", "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query)],
     ["lite", "https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(query)],
-  ];
+  ].filter(([engine]) => !only || only.split(",").includes(engine));
   const started = Date.now();
   for (const [engine, url] of engines) {
     if (results.length >= limit || Date.now() - started > 15000) break;
@@ -1859,7 +1863,7 @@ http
       const query = String(url.searchParams.get("q") || "").trim();
       if (!query) return send(res, 400, { error: "q required" });
       const since = Date.now();
-      return webSearch(query, Math.max(1, Math.min(10, Number(url.searchParams.get("limit")) || 5)))
+      return webSearch(query, Math.max(1, Math.min(10, Number(url.searchParams.get("limit")) || 5)), url.searchParams.get("engine") || "")
         .then((results) => send(res, 200, { query, results, log: webLog.filter((entry) => entry.at >= since) }))
         .catch((error) => send(res, 200, { error: String((error && error.message) || error), log: webLog.filter((entry) => entry.at >= since) }));
     }
