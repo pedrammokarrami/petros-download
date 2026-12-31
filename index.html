@@ -3786,13 +3786,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) wake
 function tickDownloads(now, dt) {
   let totalSpeed = 0;
   let runningCount = 0;
-  let frameBytes = 0;
   for (const job of state.downloads.values()) {
     const rec = rowRefs.get(job.id);
     if (job.status === 'running' && dt > 0) {
       const delta = job.received - (job._lastBytes === undefined ? job.received : job._lastBytes);
       job._lastBytes = job.received;
-      frameBytes += Math.max(0, delta);
       const instant = Math.max(0, delta / dt);
       job.speed = (job.speed || 0) * 0.78 + instant * 0.22;
       if (job.speed < 600) job.speed = 0;
@@ -3809,7 +3807,7 @@ function tickDownloads(now, dt) {
       rec.wave.set(waveState, energy);
     }
   }
-  updateLinkCapacity(totalSpeed, frameBytes, runningCount, now);
+  applyShareTargets(totalSpeed, runningCount);
   if (now - lastPaint > 120) {
     lastPaint = now;
     for (const job of state.downloads.values()) updateActiveRow(job);
@@ -3817,70 +3815,32 @@ function tickDownloads(now, dt) {
   }
 }
 
-// The line's speed is what the running downloads together really receive while
-// nobody is held back. The caps are lifted for a moment when the set of
-// downloads changes (and briefly every 20 seconds) and the bytes that arrived
-// over that whole window are averaged, so a burst in a buffer cannot pass for a
-// faster line.
-function updateLinkCapacity(totalSpeed, frameBytes, runningCount, now) {
-  const beginProbe = () => {
-    state.linkProbeAt = now;
-    state.linkProbeUntil = now + 1800;
-    state.linkProbeStart = now;
-    state.linkProbeBytes = 0;
-    state.linkProbeOpen = true;
-  };
-  if (runningCount !== state.linkJobs) {
-    state.linkJobs = runningCount;
-    state.linkCapacity = 0;
-    beginProbe();
-  }
-  if (runningCount === 0) {
-    if (now - (state.linkProbeAt || 0) > 60000) state.linkCapacity = 0;
-    return;
-  }
-  if (now - (state.linkProbeAt || 0) > 20000) beginProbe();
-  if (now < (state.linkProbeUntil || 0)) {
-    state.linkProbeBytes = (state.linkProbeBytes || 0) + frameBytes;
-    return;
-  }
-  if (state.linkProbeOpen) {
-    state.linkProbeOpen = false;
-    const seconds = Math.max(0.4, (now - (state.linkProbeStart || now)) / 1000);
-    const measured = (state.linkProbeBytes || 0) / seconds;
-    if (measured > 4096) state.linkCapacity = measured;
-  }
-  if (totalSpeed > (state.linkCapacity || 0) * 1.3) state.linkCapacity = totalSpeed;
-}
-
-// The speed this download is allowed, from its share among the running ones.
-// A download with no share set counts as 100, so two untouched downloads split
-// the line equally, and 80/5/15 gives each exactly that part of the line.
-function bandwidthBudget(job) {
-  // While the line is being measured the caps are off.
-  if (performance.now() < (state.linkProbeUntil || 0)) return 0;
-  const capacity = state.linkCapacity || 0;
-  if (!(capacity > 0)) return 0;
+// Each running download may take its percentage of what the line is delivering
+// right now: with 75 and 25 the faster one is held to three quarters of the
+// total and the other to a quarter, whatever the line's own speed is. A
+// download with no share set counts as 100, so two untouched downloads split
+// the line equally. A single download is never held back.
+function applyShareTargets(totalSpeed, runningCount) {
   const running = [];
-  for (const item of state.downloads.values()) {
-    if (item.status === 'running') running.push(item);
+  let sum = 0;
+  for (const job of state.downloads.values()) {
+    if (job.status !== 'running') continue;
+    job._weight = job.share > 0 ? job.share : 100;
+    sum += job._weight;
+    running.push(job);
   }
-  if (running.length < 2) return 0;
-  const own = running.indexOf(job);
-  if (own < 0) return 0;
-  let total = 0;
-  let mine = 0;
-  for (const item of running) {
-    const weight = item.share > 0 ? item.share : 100;
-    total += weight;
-    if (item === job) mine = weight;
+  for (const job of running) {
+    job._targetSpeed = running.length > 1 && sum > 0 && totalSpeed > 0 ? totalSpeed * (job._weight / sum) : 0;
   }
-  if (!(total > 0) || !(mine > 0)) return 0;
-  return capacity * (mine / total);
 }
 
-// Holds a download to its share: bytes are handed out by a token bucket and a
-// read that runs ahead of the budget waits for it.
+function bandwidthBudget(job) {
+  return job._targetSpeed || 0;
+}
+
+// Holds a download to its share: a piece is read only once the job's token
+// bucket has the bytes to pay for it, so the percentages hold even with eight
+// connections reading at once.
 async function pace(job, bytes) {
   const budget = bandwidthBudget(job);
   if (!(budget > 0)) {
@@ -3888,18 +3848,19 @@ async function pace(job, bytes) {
     job._throttled = false;
     return;
   }
-  const now = performance.now();
-  const bucket = job._bucket || (job._bucket = { at: now, tokens: 0 });
-  const elapsed = Math.max(0, (now - bucket.at) / 1000);
-  bucket.at = now;
-  bucket.tokens = Math.min(budget * 0.4, bucket.tokens + elapsed * budget);
-  bucket.tokens -= bytes;
-  if (bucket.tokens < 0) {
+  const bucket = job._bucket || (job._bucket = { at: performance.now(), tokens: 0 });
+  for (;;) {
+    const now = performance.now();
+    bucket.tokens = Math.min(budget * 0.25, bucket.tokens + ((now - bucket.at) / 1000) * budget);
+    bucket.at = now;
+    if (bucket.tokens >= bytes) {
+      bucket.tokens -= bytes;
+      job._throttled = false;
+      return;
+    }
     job._throttled = true;
-    const wait = Math.min(800, (-bucket.tokens / budget) * 1000);
+    const wait = Math.min(600, ((bytes - bucket.tokens) / budget) * 1000);
     await new Promise((done) => setTimeout(done, wait));
-  } else {
-    job._throttled = false;
   }
 }
 
@@ -4341,12 +4302,12 @@ async function init() {
   wake();
   initLocalAi();
   window.petrosStats = () => ({
-    capacity: Math.round(state.linkCapacity || 0),
     jobs: Array.from(state.downloads.values()).map((job) => ({
       name: job.name,
       status: job.status,
       share: job.share || 0,
       speed: Math.round(job.speed || 0),
+      target: Math.round(job._targetSpeed || 0),
       throttled: Boolean(job._throttled),
     })),
   });
