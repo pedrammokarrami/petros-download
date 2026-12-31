@@ -1339,30 +1339,34 @@ function engineHits(engine, html) {
     return true;
   };
   const blocks = (marker) => html.split(marker).slice(1).map((part) => part.slice(0, 5000));
-  // One result per block: its title is the longest outside link whose text is a
-  // title rather than a URL; Bing's site link (class tilk) carries the address
-  // when the title anchor itself is a redirect.
+  // One result per block. The anchors of the block are tried best first — a
+  // site link (Bing's tilk) or an absolute address, with a title rather than a
+  // URL as its text — and the first that turns into a real outside link wins.
   const pick = (block) => {
-    const anchors = searchAnchors(block).filter((anchor) => anchor.href && anchor.href !== "#" && !/(^|\s)(trgr_icon|acf-link__link|mc_vtvc_link)(\s|$)/.test(anchor.cls));
-    const titled = anchors.filter((anchor) => /^https?:\/\//i.test(anchor.href) && !/https?:\/\//.test(anchor.text) && anchor.text.length >= 6);
-    if (titled.length) return titled.sort((a, b) => b.text.length - a.text.length)[0];
-    const site = anchors.find((anchor) => /(^|\s)tilk(\s|$)/.test(anchor.cls) || /^https?:\/\//i.test(anchor.href));
-    if (!site) return null;
-    const text = site.text.replace(/https?:\/\/\S+/, "").replace(/\s*›.*$/, "").trim();
-    return { href: site.href, text: text || site.text };
+    const anchors = searchAnchors(block).filter(
+      (anchor) => anchor.href && anchor.href !== "#" && !/(^|\s)(trgr_icon|acf-link__link|mc_vtvc_link)(\s|$)/.test(anchor.cls),
+    );
+    const rank = (anchor) => {
+      let score = Math.min(3, anchor.text.length / 20);
+      if (/(^|\s)tilk(\s|$)/.test(anchor.cls)) score += 2;
+      if (/^https?:\/\//i.test(anchor.href) || /[?&]u=a1/.test(anchor.href) || /^\//.test(anchor.href)) score += 2;
+      if (!/https?:\/\//.test(anchor.text)) score += 1;
+      return score;
+    };
+    for (const anchor of anchors.sort((a, b) => rank(b) - rank(a))) {
+      const title = anchor.text.replace(/https?:\/\/\S+/, " ").replace(/\s*›.*$/, "").trim() || anchor.text;
+      const before = hits.length;
+      push(anchor.href, title);
+      if (hits.length > before) return true;
+    }
+    return false;
   };
   if (engine === "bing") {
-    for (const block of blocks(/<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>/i)) {
-      const hit = pick(block);
-      if (hit) push(hit.href, hit.text);
-    }
+    for (const block of blocks(/<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>/i)) pick(block);
     return hits;
   }
   if (engine === "yahoo") {
-    for (const block of blocks(/<div[^>]*class="[^"]*algo[^"]*"[^>]*>/i)) {
-      const hit = pick(block);
-      if (hit) push(hit.href, hit.text);
-    }
+    for (const block of blocks(/<div[^>]*class="[^"]*algo[^"]*"[^>]*>/i)) pick(block);
     return hits;
   }
   if (engine === "mojeek") {
@@ -1474,7 +1478,20 @@ async function webSearch(query, limit) {
     const page = await searchPage(url);
     let hits = page.status === 200 && page.body ? engineHits(engine, page.body) : [];
     if (!hits.length && page.status === 200 && page.body) hits = genericHits(page.body);
-    webLog.push({ at: Date.now(), engine, query: query.slice(0, 60), status: page.status, bytes: page.body.length, hits: hits.length });
+    webLog.push({
+      at: Date.now(),
+      engine,
+      query: query.slice(0, 60),
+      status: page.status,
+      bytes: page.body.length,
+      hits: hits.length,
+      samples: hits.length
+        ? undefined
+        : searchAnchors(page.body)
+            .filter((anchor) => anchor.text.length > 10)
+            .slice(0, 5)
+            .map((anchor) => ({ c: anchor.cls.slice(0, 18), t: anchor.text.slice(0, 36), h: anchor.href.slice(0, 48) })),
+    });
     if (webLog.length > 24) webLog.splice(0, webLog.length - 24);
     for (const hit of hits) {
       if (results.length >= limit) break;
