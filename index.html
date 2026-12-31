@@ -3830,7 +3830,9 @@ function applyShareTargets(totalSpeed, runningCount) {
     running.push(job);
   }
   for (const job of running) {
-    job._targetSpeed = running.length > 1 && sum > 0 && totalSpeed > 0 ? totalSpeed * (job._weight / sum) : 0;
+    // 0.9 keeps the lower share from creeping over its budget through the
+    // buffer of pieces already on their way.
+    job._targetSpeed = running.length > 1 && sum > 0 && totalSpeed > 0 ? totalSpeed * (job._weight / sum) * 0.9 : 0;
   }
 }
 
@@ -3851,7 +3853,7 @@ async function pace(job, bytes) {
   const bucket = job._bucket || (job._bucket = { at: performance.now(), tokens: 0 });
   for (;;) {
     const now = performance.now();
-    bucket.tokens = Math.min(budget * 0.25, bucket.tokens + ((now - bucket.at) / 1000) * budget);
+    bucket.tokens = Math.min(budget * 0.1, bucket.tokens + ((now - bucket.at) / 1000) * budget);
     bucket.at = now;
     if (bucket.tokens >= bytes) {
       bucket.tokens -= bytes;
