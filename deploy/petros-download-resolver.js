@@ -1310,40 +1310,73 @@ function searchAnchors(html) {
 
 function engineHits(engine, html) {
   const hits = [];
-  if (engine === "bing") {
-    for (const block of html.match(/<li[^>]+class="[^"]*b_algo[^"]*"[\s\S]*?<\/li>/gi) || []) {
-      const anchor = searchAnchors(block).find((item) => /^https?:\/\//i.test(item.href) || item.href.startsWith("/url?"));
-      if (!anchor) continue;
-      let link = anchor.href.replace(/&amp;/g, "&");
-      const direct = /[?&]u=a1([^&]+)/.exec(link);
-      if (direct) {
-        try {
-          link = decodeURIComponent(direct[1]);
-        } catch {}
-      }
-      if (/^https?:\/\//i.test(link)) {
-        let host = "";
-        try {
-          host = new URL(link).hostname.toLowerCase();
-        } catch {}
-        if (host && !/(^|\.)bing\.com$/i.test(host)) hits.push({ url: link, title: anchor.text.slice(0, 140) });
-      }
-    }
-    return hits;
-  }
-  for (const anchor of searchAnchors(html)) {
-    let link = anchor.href.replace(/&amp;/g, "&").trim();
+  const seen = new Set();
+  const push = (rawHref, title) => {
+    let link = String(rawHref || "").replace(/&amp;/g, "&").trim();
+    if (!link) return false;
     if (link.startsWith("//")) link = "https:" + link;
     const wrapped = /[?&]uddg=([^&]+)/.exec(link);
     if (wrapped) {
       try {
         link = decodeURIComponent(wrapped[1]);
       } catch {
-        continue;
+        return false;
       }
-    } else if (!/(^|\s)result__a(\s|$)/.test(anchor.cls) && !/(^|\s)result-link(\s|$)/.test(anchor.cls)) {
-      continue;
     }
+    link = decodeBingUrl(decodeYahooUrl(link));
+    if (!/^https?:\/\//i.test(link)) return false;
+    let host = "";
+    try {
+      host = new URL(link).hostname.toLowerCase();
+    } catch {
+      return false;
+    }
+    if (!host || /(^|\.)(bing\.com|yahoo\.com|mojeek\.com|duckduckgo\.com|microsoft\.com|msn\.com)$/i.test(host)) return false;
+    const text = decodeEntities(String(title || "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+    if (!text || text.length < 3 || seen.has(link)) return false;
+    seen.add(link);
+    hits.push({ url: link, title: text.slice(0, 140) });
+    return true;
+  };
+  const blocks = (marker) => html.split(marker).slice(1).map((part) => part.slice(0, 5000));
+  // Every engine puts one result in its own block; the first outside link in a
+  // block is that result's title link.
+  if (engine === "bing") {
+    for (const block of blocks(/<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>/i)) {
+      for (const anchor of searchAnchors(block)) if (push(anchor.href, anchor.text)) break;
+    }
+    return hits;
+  }
+  if (engine === "yahoo") {
+    for (const block of blocks(/<div[^>]*class="[^"]*algo[^"]*"[^>]*>/i)) {
+      for (const anchor of searchAnchors(block)) if (push(anchor.href, anchor.text)) break;
+    }
+    return hits;
+  }
+  if (engine === "mojeek") {
+    for (const anchor of searchAnchors(html)) {
+      if (/(^|\s)(ob|title)(\s|$)/.test(anchor.cls)) push(anchor.href, anchor.text);
+    }
+    return hits;
+  }
+  for (const anchor of searchAnchors(html)) {
+    if (/[?&]uddg=/.test(anchor.href) || /(^|\s)(result__a|result-link)(\s|$)/.test(anchor.cls)) {
+      push(anchor.href, anchor.text);
+    }
+  }
+  return hits;
+}
+
+// When a result page's markup does not match what the engine used to serve,
+// its outside links with a real title are still results.
+function genericHits(html) {
+  const hits = [];
+  const seen = new Set();
+  for (const anchor of searchAnchors(html)) {
+    if (anchor.text.length < 14) continue;
+    let link = anchor.href.replace(/&amp;/g, "&").trim();
+    if (link.startsWith("//")) link = "https:" + link;
+    link = decodeBingUrl(decodeYahooUrl(link));
     if (!/^https?:\/\//i.test(link)) continue;
     let host = "";
     try {
@@ -1351,10 +1384,38 @@ function engineHits(engine, html) {
     } catch {
       continue;
     }
-    if (/(^|\.)duckduckgo\.com$/i.test(host)) continue;
+    if (!host || /(^|\.)(bing\.com|yahoo\.com|mojeek\.com|duckduckgo\.com|microsoft\.com|msn\.com)$/i.test(host)) continue;
+    if (seen.has(link)) continue;
+    seen.add(link);
     hits.push({ url: link, title: anchor.text.slice(0, 140) });
+    if (hits.length >= 8) break;
   }
   return hits;
+}
+
+function decodeBingUrl(link) {
+  const match = /[?&]u=a1([^&]+)/.exec(link || "");
+  if (!match) return link;
+  try {
+    const base = match[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base + "=".repeat((4 - (base.length % 4)) % 4);
+    const decoded = Buffer.from(padded, "base64").toString("utf8");
+    return /^https?:\/\//i.test(decoded) ? decoded : link;
+  } catch {
+    return link;
+  }
+}
+
+function decodeYahooUrl(link) {
+  if (!/search\.yahoo\.com/i.test(link || "")) return link;
+  const match = /\/RU=([^/]+)\//.exec(link);
+  if (!match) return link;
+  try {
+    const decoded = decodeURIComponent(match[1]);
+    return /^https?:\/\//i.test(decoded) ? decoded : link;
+  } catch {
+    return link;
+  }
 }
 
 async function searchPage(target) {
@@ -1368,7 +1429,7 @@ async function searchPage(target) {
           "Accept-Language": "en-US,en;q=0.9",
         },
       }),
-      12000,
+      6500,
       null,
     );
     if (!response) return { status: 0, body: "", url: current };
@@ -1386,15 +1447,21 @@ async function searchPage(target) {
 async function webSearch(query, limit) {
   const results = [];
   const seen = new Set();
+  // Bing and Yahoo answer from the server's region; Mojeek and the DuckDuckGo
+  // pages are tried after them when a query still needs results.
   const engines = [
+    ["bing", "https://www.bing.com/search?q=" + encodeURIComponent(query) + "&setlang=en&cc=us"],
+    ["yahoo", "https://search.yahoo.com/search?p=" + encodeURIComponent(query)],
+    ["mojeek", "https://www.mojeek.com/search?q=" + encodeURIComponent(query)],
     ["ddg", "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query)],
     ["lite", "https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(query)],
-    ["bing", "https://www.bing.com/search?q=" + encodeURIComponent(query)],
   ];
+  const started = Date.now();
   for (const [engine, url] of engines) {
-    if (results.length >= limit) break;
+    if (results.length >= limit || Date.now() - started > 15000) break;
     const page = await searchPage(url);
-    const hits = page.status === 200 && page.body ? engineHits(engine, page.body) : [];
+    let hits = page.status === 200 && page.body ? engineHits(engine, page.body) : [];
+    if (!hits.length && page.status === 200 && page.body) hits = genericHits(page.body);
     webLog.push({ at: Date.now(), engine, query: query.slice(0, 60), status: page.status, bytes: page.body.length, hits: hits.length });
     if (webLog.length > 24) webLog.splice(0, webLog.length - 24);
     for (const hit of hits) {
