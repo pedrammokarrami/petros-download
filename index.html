@@ -3138,18 +3138,21 @@ function retryDelay(ms, job) {
 // A file with mirrors (an Archive.org item hands out one download server for
 // every piece) takes its pieces from each of them in turn, so the speeds add
 // up instead of waiting on one host. A failed attempt moves on to the next.
-function sourceFor(job, attempt) {
+function sourceFor(job, turn) {
   const list = job.sources && job.sources.length ? job.sources : null;
   const base = job.source || job.url;
   if (!list || list.length < 2) return base;
-  return list[attempt % list.length] || base;
+  return list[Math.abs(turn) % list.length] || base;
 }
 
 async function pullRange(job, start, size, state, signal, onPiece, stealSignal) {
   let failures = 0;
+  // Every piece starts at the next source in turn, so the servers of a mirrored
+  // file all work at once; a failed attempt moves on to the one after it.
+  const turn = (job._sourceTurn = (job._sourceTurn || 0) + 1);
   while (state.got < size) {
     if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-    const url = sourceFor(job, failures);
+    const url = sourceFor(job, turn + failures);
     const from = start + state.got;
     const end = start + size - 1;
     const controller = new AbortController();
