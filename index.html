@@ -1700,6 +1700,19 @@
   .share-input { flex: 1; min-width: 90px; accent-color: #d89b48; }
   .share-value { font-size: 12px; font-weight: 700; color: #f2be6b; min-width: 52px; text-align: end; }
   .row-sub .sub-share { color: #f2be6b; }
+  /* ============================================================
+     v1.2 — the speed chip picks how many connections a download
+     opens (2 to 64) or lets the engine tune it per host.
+     ============================================================ */
+  .sched-chips { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  .speed-modes { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .mode-btn {
+    height: 36px; min-width: 46px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 12px; font-weight: 700; color: #b7c3d6;
+    background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-neutral);
+    box-shadow: var(--shadow-btn-subtle);
+  }
+  .mode-btn[aria-pressed="true"] { color: #ffe2b0; background: rgba(216, 155, 72, 0.16); border-color: rgba(242, 190, 107, 0.55); }
 </style>
 </head>
 <body>
@@ -1742,11 +1755,18 @@
         <button class="add-btn" id="addBtn" type="submit" form="form"></button>
       </div>
       <div class="sched-wrap enter" style="--from: translate3d(0,12px,0) scale(.94); --d: 210ms">
-        <button type="button" class="sched-chip" id="schedToggle" aria-expanded="false" aria-controls="schedPanel"></button>
+        <div class="sched-chips">
+          <button type="button" class="sched-chip" id="schedToggle" aria-expanded="false" aria-controls="schedPanel"></button>
+          <button type="button" class="sched-chip" id="speedToggle" aria-expanded="false" aria-controls="speedPanel"></button>
+        </div>
         <div class="sched-panel" id="schedPanel" hidden>
           <label class="sched-label" for="schedAt" data-i18n="scheduleAt"></label>
           <input type="datetime-local" id="schedAt" class="sched-input" step="1" />
           <button type="button" class="sched-clear" id="schedClear" data-i18n="scheduleNow"></button>
+        </div>
+        <div class="sched-panel" id="speedPanel" hidden>
+          <span class="sched-label" data-i18n="speedMode"></span>
+          <div class="speed-modes" id="speedModes" role="group"></div>
         </div>
       </div>
 
@@ -1971,6 +1991,7 @@ const STRINGS = {
     eta: 'ETA', etaAt: 'finishes', status_retrying: 'Retrying…',
     schedule: 'Schedule', scheduleAt: 'Start at', scheduleNow: 'Start now', startsAt: 'Starts', status_scheduled: 'Scheduled',
     bandwidth: 'Bandwidth share', shareAuto: 'Auto',
+    speedMode: 'Speed', speedAuto: 'Auto (AI)', connections: 'connections',
     nav_home: 'Downloads', nav_search: 'Search', nav_files: 'Files', nav_settings: 'Settings',
     searchPlaceholder: 'Search downloads and files',
     emptySearch: 'Nothing matches yet — type a name to search.',
@@ -2031,6 +2052,7 @@ const STRINGS = {
     eta: 'باقی‌مانده', etaAt: 'پایان', status_retrying: 'تلاش دوباره…',
     schedule: 'زمان‌بندی', scheduleAt: 'شروع در', scheduleNow: 'همین حالا', startsAt: 'شروع', status_scheduled: 'زمان‌بندی‌شده',
     bandwidth: 'سهم پهنای باند', shareAuto: 'خودکار',
+    speedMode: 'سرعت', speedAuto: 'خودکار (AI)', connections: 'اتصال',
     nav_home: 'دانلودها', nav_search: 'جستجو', nav_files: 'فایل‌ها', nav_settings: 'تنظیمات',
     searchPlaceholder: 'جستجو در دانلودها و فایل‌ها',
     emptySearch: 'چیزی پیدا نشد — نامی تایپ کن.',
@@ -2405,6 +2427,7 @@ function applyLanguage() {
   renderFileLists();
   renderSearch();
   updateActiveRowLabels();
+  syncSpeedChip();
   updateSpeedPill(lastTotalSpeed, lastRunningCount);
   const appsIcon = $('#appsBtnIcon');
   if (appsIcon) appsIcon.innerHTML = ICON.download;
@@ -2799,9 +2822,78 @@ async function loadFilesFromDb() {
 
 /* -------------------------------------------------------- download engine */
 // Eight connections start every file; a host that throttles each connection
-// gets more of them (up to MAX_CONNECTIONS) while the download runs.
+// gets more of them while the download runs. The speed chip fixes a number
+// (2 to 64) or leaves the choice to the engine (Auto), which starts from what
+// this host answered fastest before and grows only while that helps.
 const CONNECTIONS = 8;
-const MAX_CONNECTIONS = 16;
+const MAX_CONNECTIONS = 64;
+const SPEED_MODES = [
+  { id: 'auto', connections: 0, max: MAX_CONNECTIONS },
+  { id: 'eco', connections: 2, max: 2 },
+  { id: 'normal', connections: 8, max: 8 },
+  { id: 'fast', connections: 16, max: 16 },
+  { id: 'turbo', connections: 32, max: 32 },
+  { id: 'extreme', connections: 64, max: 64 },
+];
+const SPEED_KEY = 'petros-speed-mode';
+const HOSTS_KEY = 'petros-host-memory';
+
+let speedModeId = 'auto';
+try {
+  const savedMode = localStorage.getItem(SPEED_KEY);
+  if (SPEED_MODES.some((mode) => mode.id === savedMode)) speedModeId = savedMode;
+} catch {}
+const speedMode = () => SPEED_MODES.find((mode) => mode.id === speedModeId) || SPEED_MODES[0];
+function setSpeedMode(id) {
+  if (!SPEED_MODES.some((mode) => mode.id === id)) return;
+  speedModeId = id;
+  try { localStorage.setItem(SPEED_KEY, id); } catch {}
+  const mode = speedMode();
+  for (const job of state.downloads.values()) {
+    if (job.status !== 'running') continue;
+    job._growCheck = 0;
+    job._tuneCeiling = 0;
+    job.maxConnections = mode.id === 'auto' ? MAX_CONNECTIONS : mode.max;
+    job.connections = mode.id === 'auto'
+      ? Math.max(2, Math.min(job.maxConnections, job.connections || CONNECTIONS))
+      : Math.max(1, Math.min(job.maxConnections, mode.connections));
+    job._tuneAt = 0;
+  }
+  syncSpeedChip();
+}
+
+// What a host has shown to work: the connection count that went fastest, the
+// piece size that suits its speed, and the ceiling past which more connections
+// stopped helping. Kept in the browser only, by host name, with a small cap.
+function loadHostMemory() {
+  try {
+    const all = JSON.parse(localStorage.getItem(HOSTS_KEY) || '{}');
+    return all && typeof all === 'object' ? all : {};
+  } catch {
+    return {};
+  }
+}
+function hostMemoryFor(host) {
+  if (!host) return {};
+  const entry = loadHostMemory()[host];
+  return entry && typeof entry === 'object' ? entry : {};
+}
+function rememberHost(host, patch) {
+  if (!host || !patch) return;
+  try {
+    const all = loadHostMemory();
+    all[host] = Object.assign({}, all[host] || {}, patch, { at: Date.now() });
+    const hosts = Object.keys(all);
+    if (hosts.length > 120) {
+      hosts.sort((a, b) => (all[a].at || 0) - (all[b].at || 0));
+      for (const old of hosts.slice(0, hosts.length - 120)) delete all[old];
+    }
+    localStorage.setItem(HOSTS_KEY, JSON.stringify(all));
+  } catch {}
+}
+function hostOf(url) {
+  try { return new URL(url, location.href).hostname.toLowerCase(); } catch { return ''; }
+}
 const YOUTUBE_ID = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/;
 // Download pages whose real file only appears after the page's own token is posted.
 // The share links of the file hosts FMHY lists (https://fmhy.net/file-tools/#file-hosts)
@@ -2860,7 +2952,7 @@ async function resolveMediaUrl(url, options = {}) {
       signal: AbortSignal.timeout(180000),
     });
     const payload = await response.json().catch(() => null);
-    if (response.ok && payload && payload.url) return { url: payload.url, name: payload.filename || name, statusUrl: payload.status || '', direct: payload.direct || '' };
+    if (response.ok && payload && payload.url) return { url: payload.url, name: payload.filename || name, statusUrl: payload.status || '', direct: payload.direct || '', mirrors: Array.isArray(payload.mirrors) ? payload.mirrors : [] };
     if (payload && payload.error) resolverError = payload.error;
   } catch {}
   if (match) {
@@ -2913,15 +3005,32 @@ async function waitForServerMedia(job, resolved) {
   }
 }
 
+// A piece should take one connection a fraction of a second: small pieces on a
+// slow line spread the load evenly, large ones on a fast line keep the request
+// count down. What the host answered fastest before wins over the estimate.
+function pieceSizeFor(job) {
+  const remembered = Number(job.hostMemory && job.hostMemory.piece) || 0;
+  const connections = Math.max(1, job.connections || CONNECTIONS);
+  const spread = job.total > 0 ? Math.floor(job.total / (connections * 8)) : DISK_CHUNK;
+  const raw = remembered > 0 ? remembered : spread;
+  const size = Math.max(262144, Math.min(DISK_CHUNK, raw || DISK_CHUNK));
+  return Math.ceil(size / 65536) * 65536;
+}
+
 function planSegments(job) {
-  const count = job.total > 1048576 ? CONNECTIONS : 1;
-  const size = Math.floor(job.total / count);
+  const size = job.pieceSize || pieceSizeFor(job);
+  job.pieceSize = size;
+  const count = Math.max(1, Math.ceil(job.total / size));
   job.segments = [];
   for (let i = 0; i < count; i++) {
     const start = i * size;
     const end = i === count - 1 ? job.total - 1 : start + size - 1;
-    job.segments.push({ start, end, got: 0 });
+    job.segments.push({ start, end, got: 0, done: false });
   }
+  job.segmentsDone = 0;
+  job._cursor = 0;
+  job._requeue = [];
+  job._steals = 0;
 }
 
 /* Files above this size do not fit in one typed array (a 200 GB file answers
@@ -3026,16 +3135,29 @@ function retryDelay(ms, job) {
   });
 }
 
-async function pullRange(job, start, size, state, signal, onPiece) {
-  const url = job.source || job.url;
+// A file with mirrors (an Archive.org item hands out one download server for
+// every piece) takes its pieces from each of them in turn, so the speeds add
+// up instead of waiting on one host. A failed attempt moves on to the next.
+function sourceFor(job, attempt) {
+  const list = job.sources && job.sources.length ? job.sources : null;
+  const base = job.source || job.url;
+  if (!list || list.length < 2) return base;
+  return list[attempt % list.length] || base;
+}
+
+async function pullRange(job, start, size, state, signal, onPiece, stealSignal) {
   let failures = 0;
   while (state.got < size) {
     if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    const url = sourceFor(job, failures);
     const from = start + state.got;
     const end = start + size - 1;
     const controller = new AbortController();
+    let stolen = false;
     const abort = () => controller.abort();
+    const steal = () => { stolen = true; controller.abort(); };
     signal.addEventListener('abort', abort, { once: true });
+    if (stealSignal) stealSignal.addEventListener('abort', steal, { once: true });
     let idle = 0;
     const arm = () => {
       clearTimeout(idle);
@@ -3061,6 +3183,7 @@ async function pullRange(job, start, size, state, signal, onPiece) {
       failures = 0;
     } catch (error) {
       if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      if (stolen) throw Object.assign(new Error('stolen'), { name: 'StolenError' });
       failures += 1;
       if (failures >= RANGE_TRIES) throw error;
       job._pullsRetrying = (job._pullsRetrying || 0) + 1;
@@ -3075,77 +3198,19 @@ async function pullRange(job, start, size, state, signal, onPiece) {
       updateActiveRow(job);
     } finally {
       clearTimeout(idle);
-      signal.removeEventListener("abort", abort);
+      signal.removeEventListener('abort', abort);
+      if (stealSignal) stealSignal.removeEventListener('abort', steal);
     }
   }
 }
 
-async function runDiskChunks(job, signal) {
-  const size = DISK_CHUNK;
-  const count = Math.max(1, Math.ceil(job.total / size));
-  if (!job.chunks || job.chunks.length !== count) job.chunks = new Array(count).fill(false);
-  let cursor = 0;
-  const take = () => {
-    while (cursor < count && job.chunks[cursor]) cursor += 1;
-    if (cursor >= count) return -1;
-    const index = cursor;
-    cursor += 1;
-    return index;
-  };
-  let failure = null;
-  const pending = new Set();
-  let started = 0;
-  const worker = async () => {
-    for (;;) {
-      if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-      const index = take();
-      if (index < 0) return;
-      const start = index * size;
-      const end = Math.min(job.total - 1, start + size - 1);
-      const state = { got: 0 };
-      try {
-        await pullRange(job, start, end - start + 1, state, signal, async (value, offset) => {
-          await job.disk.writable.write({ type: 'write', position: offset, data: value });
-          job.received += value.length;
-        });
-        job.chunks[index] = true;
-      } catch (error) {
-        // A half-written piece is fetched again after a resume.
-        job.received = Math.max(0, job.received - state.got);
-        throw error;
-      }
-    }
-  };
-  // The pool follows job.connections: the tuner raises it while a host keeps
-  // every connection slow.
-  const spawn = () => {
-    while (started < (job.connections || CONNECTIONS)) {
-      started += 1;
-      const run = worker()
-        .catch((error) => {
-          if (!failure) {
-            failure = error;
-            try { if (job.controller) job.controller.abort(); } catch {}
-          }
-        })
-        .finally(() => pending.delete(run));
-      pending.add(run);
-    }
-  };
-  const grow = setInterval(spawn, 1500);
-  try {
-    spawn();
-    while (pending.size) await Promise.race(Array.from(pending));
-    if (failure) throw failure;
-  } finally {
-    clearInterval(grow);
-    if (job.disk && job.disk.writable) {
-      try { await job.disk.writable.close(); } catch {}
-      job.disk.writable = null;
-    }
-  }
-}
-
+/* Every download runs as a pool of connections over a queue of pieces: the
+   same code streams to memory, to page storage and to disk (positional writes),
+   and the pool follows job.connections so a host that caps each connection gets
+   more of them while the file is moving. A connection that falls far behind
+   has its piece taken away (aborted) and put back in the queue; the next
+   connection resumes that piece from the byte it stopped at, so nothing is
+   fetched twice. */
 async function runSegments(job) {
   if (job.disk && !job.disk.writable) {
     const reopened = job.disk.picked ? await openPickedTarget(job.disk.handle) : await openDiskTarget(job);
@@ -3154,36 +3219,149 @@ async function runSegments(job) {
   const store = chunkStoreFor(job);
   job.controller = new AbortController();
   const signal = job.controller.signal;
-  if (store === 'disk') return runDiskChunks(job, signal);
   let firstError = null;
-  const runs = job.segments.map(async (seg, index) => {
-    const size = seg.end - seg.start + 1;
-    const state = { got: seg.got };
-    try {
-      await pullRange(job, seg.start, size, state, signal, (value, offset) => {
-        if (store === 'parts') {
-          let list = job.parts.get(index);
-          if (!list) { list = []; job.parts.set(index, list); }
-          list.push(new Blob([value]));
-        } else {
-          job.buffer.set(value, offset);
-        }
-        job.received += value.length;
-        seg.got = state.got + value.length;
-      });
-      seg.got = state.got;
-    } catch (error) {
-      if (!firstError) {
-        firstError = error;
-        if (!(error && error.name === 'AbortError')) {
-          try { if (job.controller) job.controller.abort(); } catch {}
-        }
-      }
-      throw error;
+  const pending = new Set();
+  const inflight = new Map();
+  let started = 0;
+  // A resumed or retried round walks the whole queue again: pieces already done
+  // are skipped and pieces left half-read continue from the byte they stopped at.
+  job._cursor = 0;
+  job._requeue = [];
+  for (const seg of job.segments) seg._busy = false;
+
+  const writePiece = async (index, value, offset) => {
+    if (store === 'disk') await job.disk.writable.write({ type: 'write', position: offset, data: value });
+    else if (store === 'parts') {
+      let list = job.parts.get(index);
+      if (!list) { list = []; job.parts.set(index, list); }
+      list.push(new Blob([value]));
+    } else {
+      job.buffer.set(value, offset);
     }
-  });
-  await Promise.allSettled(runs);
-  if (firstError) throw firstError;
+    job.received += value.length;
+  };
+
+  const take = (skipRequeue) => {
+    const segments = job.segments;
+    if (!skipRequeue) {
+      while (job._requeue.length) {
+        const i = job._requeue.pop();
+        const seg = segments[i];
+        if (seg && !seg.done && !seg._busy) { seg._busy = true; return i; }
+      }
+    }
+    while (job._cursor < segments.length) {
+      const i = job._cursor++;
+      const seg = segments[i];
+      if (seg.done || seg._busy) continue;
+      seg._busy = true;
+      return i;
+    }
+    if (skipRequeue) {
+      while (job._requeue.length) {
+        const i = job._requeue.pop();
+        const seg = segments[i];
+        if (seg && !seg.done && !seg._busy) { seg._busy = true; return i; }
+      }
+    }
+    return -1;
+  };
+
+  const fail = (error) => {
+    if (firstError) return;
+    firstError = error;
+    if (!(error && error.name === 'AbortError')) {
+      try { if (job.controller) job.controller.abort(); } catch {}
+    }
+  };
+
+  const worker = async () => {
+    let skipRequeue = false;
+    for (;;) {
+      if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      // The tuner can lower job.connections when more connections stop paying:
+      // the extra connections leave as soon as their current piece is done.
+      if (inflight.size > Math.max(1, job.connections || CONNECTIONS) && inflight.size > 1) return;
+      const index = take(skipRequeue);
+      skipRequeue = false;
+      if (index < 0) return;
+      const seg = job.segments[index];
+      const size = seg.end - seg.start + 1;
+      const state = { got: seg.got };
+      const stop = new AbortController();
+      const entry = { stop, beatAt: performance.now(), since: performance.now(), from: seg.got };
+      inflight.set(index, entry);
+      try {
+        await pullRange(job, seg.start, size, state, signal, async (value, offset) => {
+          await writePiece(index, value, offset);
+          seg.got = state.got + value.length;
+          entry.beatAt = performance.now();
+        }, stop.signal);
+        seg.got = state.got;
+        seg.done = true;
+        job.segmentsDone = (job.segmentsDone || 0) + 1;
+      } catch (error) {
+        if (error && error.name === 'StolenError') {
+          job._requeue.push(index);
+          skipRequeue = true;
+          continue;
+        }
+        fail(error);
+        throw error;
+      } finally {
+        seg._busy = false;
+        inflight.delete(index);
+      }
+    }
+  };
+
+  // A connection that sends nothing for nine seconds, or that runs at less
+  // than a third of what the other connections get, loses its piece.
+  const watchdog = setInterval(() => {
+    if (signal.aborted || job.segments.length < 2 || inflight.size < 2) return;
+    const now = performance.now();
+    const perConnection = (job.speed || 0) / Math.max(1, inflight.size);
+    for (const [index, entry] of inflight) {
+      const seg = job.segments[index];
+      if (!seg || seg.done || (seg._steals || 0) >= 2) continue;
+      const quiet = now - entry.beatAt;
+      const ran = (now - entry.since) / 1000;
+      const moved = seg.got - entry.from;
+      const stalled = quiet > 9000;
+      const slow = ran > 12000 && moved > 65536 && perConnection > 0 && moved / ran < perConnection * 0.35;
+      if (!stalled && !slow) continue;
+      seg._steals = (seg._steals || 0) + 1;
+      job._steals = (job._steals || 0) + 1;
+      try { entry.stop.abort(); } catch {}
+    }
+  }, 1500);
+
+  const spawn = () => {
+    while (started < (job.connections || CONNECTIONS)) {
+      started += 1;
+      const run = worker()
+        .catch((error) => fail(error))
+        .finally(() => {
+          pending.delete(run);
+          started -= 1;
+        });
+      pending.add(run);
+    }
+  };
+  const grow = setInterval(spawn, 600);
+  try {
+    spawn();
+    while (pending.size) await Promise.race(Array.from(pending));
+    if (firstError) throw firstError;
+  } finally {
+    clearInterval(grow);
+    clearInterval(watchdog);
+    inflight.clear();
+    if (job.disk && job.disk.writable) {
+      try { await job.disk.writable.close(); } catch {}
+      job.disk.writable = null;
+    }
+  }
 }
 
 async function addCompletedFile(job, blob) {
@@ -3279,7 +3457,6 @@ function handleRunError(job, error) {
     }
     job.disk = null;
     job.parts = null;
-    job.chunks = null;
     job.picker = null;
     job.segments = [];
     job.retrying = false;
@@ -3309,6 +3486,28 @@ async function directReadable(url) {
     const readable = (probe.ok || probe.status === 206) && Boolean(probe.headers.get('content-range'));
     try { if (probe.body) probe.body.cancel(); } catch {}
     return readable;
+  } catch {
+    return false;
+  }
+}
+
+// A second copy of the same file is only used when it answers a ranged read and
+// reports the same total size (a stub or an error page must not slip in).
+async function mirrorFits(url, total) {
+  if (!url) return false;
+  try {
+    const probe = await fetch(url, {
+      headers: { Range: 'bytes=0-0' },
+      mode: /^https?:/i.test(url) ? 'cors' : 'same-origin',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!(probe.ok || probe.status === 206)) return false;
+    const range = probe.headers.get('content-range') || '';
+    const size = Number((/\/(\d+)/.exec(range) || [])[1] || 0);
+    const fits = Boolean(range) && size > 0 && (total ? size === total : true);
+    try { if (probe.body) probe.body.cancel(); } catch {}
+    return fits;
   } catch {
     return false;
   }
@@ -3363,10 +3562,38 @@ async function startJob(job, options = {}) {
       return;
     }
     job.total = total;
+    // A host can hand out the same file from several servers (Archive.org does):
+    // each extra source that answers a ranged read for this exact size is used
+    // for its share of the pieces, so their speeds add up.
+    job.sources = [job.source];
+    const extra = [];
+    for (const candidate of (Array.isArray(resolved.mirrors) ? resolved.mirrors : []).slice(0, 4)) {
+      if (job.canceled) return;
+      const directOk = await mirrorFits(candidate, total);
+      if (directOk) {
+        extra.push(candidate);
+        continue;
+      }
+      const proxied = './api/media?url=' + encodeURIComponent(candidate);
+      if (await mirrorFits(proxied, total)) extra.push(proxied);
+    }
+    if (extra.length) job.sources = job.sources.concat(extra);
+    const host = hostOf(job.source || job.url);
+    job.host = host;
+    job.hostMemory = hostMemoryFor(host);
+    const mode = speedMode();
+    const learned = Number(job.hostMemory.connections) || 0;
+    const learnedCeiling = Number(job.hostMemory.ceiling) || 0;
+    job.maxConnections = mode.id === 'auto'
+      ? Math.max(CONNECTIONS, Math.min(MAX_CONNECTIONS, learnedCeiling || MAX_CONNECTIONS))
+      : mode.max;
+    job.connections = mode.id === 'auto'
+      ? Math.max(2, Math.min(job.maxConnections, learned || CONNECTIONS))
+      : Math.max(1, Math.min(job.maxConnections, mode.connections));
+    job.pieceSize = pieceSizeFor(job);
     planSegments(job);
     job.buffer = null;
     job.parts = null;
-    job.chunks = null;
     let picked = null;
     if (job.picker) {
       try { picked = await job.picker; } catch { picked = null; }
@@ -3378,8 +3605,11 @@ async function startJob(job, options = {}) {
       else job.disk = await openDiskTarget(job);
     }
     updateActiveRow(job);
-    job.connections = CONNECTIONS;
     job._tuneAt = 0;
+    job._growCheck = 0;
+    job._tuneCeiling = 0;
+    job._bestSpeed = 0;
+    job._bestConnections = job.connections;
     job.status = 'running';
     job._lastBytes = job.received;
     job.speed = 0;
@@ -3406,10 +3636,11 @@ async function startJob(job, options = {}) {
             if (!fallback) throw error;
             proxyFallback = true;
             job.source = resolved.url;
+            job.sources = [resolved.url];
             job.received = 0;
-            job.chunks = null;
-            planSegments(job);
+            job.parts = null;
             if (job.total <= MEMORY_LIMIT && !job.disk) job.buffer = new Uint8Array(job.total);
+            planSegments(job);
             updateActiveRow(job);
           }
         }
@@ -3426,7 +3657,21 @@ async function startJob(job, options = {}) {
       }
     }
     job.retrying = false;
-    if (settled) await finishRun(job);
+    if (settled) {
+      await finishRun(job);
+      // Remember what this host liked, for the next download from it: the
+      // connections that went fastest and a piece that takes a connection about
+      // a quarter of a second at that speed.
+      if (job.host && job._bestSpeed > 0) {
+        const perConnection = job._bestSpeed / Math.max(1, job._bestConnections || job.connections || CONNECTIONS);
+        const piece = Math.ceil(Math.max(262144, Math.min(DISK_CHUNK, perConnection * 0.25)) / 65536) * 65536;
+        rememberHost(job.host, {
+          connections: job._bestConnections || job.connections,
+          piece,
+          speed: Math.round(job._bestSpeed),
+        });
+      }
+    }
   } catch (error) {
     handleRunError(job, error);
   }
@@ -3791,6 +4036,10 @@ function tickDownloads(now, dt) {
       const instant = Math.max(0, delta / dt);
       job.speed = (job.speed || 0) * 0.78 + instant * 0.22;
       if (job.speed < 600) job.speed = 0;
+      if (job.speed > (job._bestSpeed || 0)) {
+        job._bestSpeed = job.speed;
+        job._bestConnections = job.connections;
+      }
       totalSpeed += job.speed;
       runningCount += 1;
       if (now < (state.probeUntil || 0)) state.probeBytes = (state.probeBytes || 0) + Math.max(0, delta);
@@ -3896,20 +4145,43 @@ async function pace(job, bytes) {
 
 // A host that hands out little per connection (file hosts often cap each one)
 // gets more connections while the download runs; a fast line needs none of it.
+// Each time the pool doubles, the speed is checked a few seconds later: when
+// doubling bought nothing, the download settles where it was and the ceiling is
+// remembered for this host, so the next file from it does not repeat the try.
 function tuneConnections(job, now) {
   if (!job || job.status !== 'running') return;
   const current = job.connections || CONNECTIONS;
-  if (current >= MAX_CONNECTIONS) return;
+  const cap = job._tuneCeiling
+    ? Math.min(job.maxConnections || MAX_CONNECTIONS, job._tuneCeiling)
+    : (job.maxConnections || MAX_CONNECTIONS);
   if (!job._tuneAt) {
-    job._tuneAt = now + 6000;
+    job._tuneAt = now + 4000;
     return;
   }
   if (now < job._tuneAt) return;
-  job._tuneAt = now + 6000;
+  job._tuneAt = now + 3000;
+  if (job._growCheck) {
+    if (now < job._growCheck) return;
+    const gained = job.speed / Math.max(1, job._growSpeed || 1);
+    const was = job._growFrom || current;
+    job._growCheck = 0;
+    if (gained < 1.15 && current > was) {
+      job._tuneCeiling = was;
+      job.connections = was;
+      if (job.host) rememberHost(job.host, { ceiling: was });
+      updateActiveRow(job);
+      return;
+    }
+  }
+  if (current >= cap || job.retrying) return;
   const remaining = job.total - job.received;
-  const perConnection = job.speed / current;
-  if (remaining > 64 * 1048576 && job.speed > 0 && perConnection < 1.5 * 1048576) {
-    job.connections = Math.min(MAX_CONNECTIONS, current * 2);
+  const perConnection = current > 0 ? job.speed / current : 0;
+  const throttled = job.speed > 0 && perConnection < 1.5 * 1048576;
+  if (remaining > 8 * 1048576 && throttled && !job._growCheck) {
+    job._growFrom = current;
+    job._growSpeed = job.speed;
+    job._growCheck = now + 7000;
+    job.connections = Math.min(cap, current * 2);
     updateActiveRow(job);
   }
 }
@@ -4000,6 +4272,42 @@ if (schedToggle && schedPanel && schedInput) {
       syncSchedule();
     });
   }
+}
+
+// The speed chip: Auto lets the engine tune the pool for each host, or a fixed
+// 2 to 64 connections. What is chosen applies to the downloads started after it.
+const speedToggle = $('#speedToggle');
+const speedPanel = $('#speedPanel');
+const speedModesBox = $('#speedModes');
+function syncSpeedChip() {
+  if (!speedToggle || !speedModesBox) return;
+  const current = speedMode();
+  const name = current.id === 'auto' ? t('speedAuto') : current.connections + '×';
+  speedToggle.innerHTML = ICON.gauge + '<span>' + t('speedMode') + ' · ' + name + '</span>';
+  if (speedModesBox.children.length !== SPEED_MODES.length) {
+    speedModesBox.textContent = '';
+    for (const mode of SPEED_MODES) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'mode-btn';
+      button.dataset.mode = mode.id;
+      button.addEventListener('click', () => setSpeedMode(mode.id));
+      speedModesBox.appendChild(button);
+    }
+  }
+  SPEED_MODES.forEach((mode, index) => {
+    const button = speedModesBox.children[index];
+    button.setAttribute('aria-pressed', String(mode.id === current.id));
+    button.textContent = mode.id === 'auto' ? t('speedAuto') : mode.connections + '×';
+    button.title = mode.id === 'auto' ? t('speedAuto') : mode.connections + ' ' + t('connections');
+  });
+}
+if (speedToggle && speedPanel) {
+  speedToggle.addEventListener('click', () => {
+    const open = speedPanel.hidden;
+    speedPanel.hidden = !open;
+    speedToggle.setAttribute('aria-expanded', String(open));
+  });
 }
 
 const form = $('#form');
@@ -4324,6 +4632,7 @@ async function init() {
   await loadFilesFromDb();
   applySettings();
   renderChips();
+  syncSpeedChip();
   renderFileLists();
   syncCounts();
   switchView('home');
@@ -4332,6 +4641,7 @@ async function init() {
   wake();
   initLocalAi();
   window.petrosStats = () => ({
+    mode: speedModeId,
     jobs: Array.from(state.downloads.values()).map((job) => ({
       name: job.name,
       status: job.status,
@@ -4339,6 +4649,14 @@ async function init() {
       speed: Math.round(job.speed || 0),
       target: Math.round(job._targetSpeed || 0),
       throttled: Boolean(job._throttled),
+      connections: job.connections || 0,
+      maxConnections: job.maxConnections || 0,
+      pieceSize: job.pieceSize || 0,
+      pieces: job.segments ? job.segments.length : 0,
+      done: job.segmentsDone || 0,
+      steals: job._steals || 0,
+      sources: job.sources ? job.sources.length : 0,
+      host: job.host || '',
     })),
   });
   window.__appReady = true;

@@ -360,8 +360,13 @@ function mediaUrlFor(direct) {
 // A resolved file answers with the proxied URL and the real one: the page tries
 // the real URL first and keeps the proxy for hosts that block cross-origin reads
 // (or bind the link to the server's address).
-function fileResult(direct, filename) {
-  return { url: mediaUrlFor(direct), direct, filename };
+function fileResult(direct, filename, mirrors) {
+  const result = { url: mediaUrlFor(direct), direct, filename };
+  const extra = (Array.isArray(mirrors) ? mirrors : [])
+    .filter((link) => typeof link === "string" && /^https?:\/\//i.test(link) && link !== direct)
+    .slice(0, 8);
+  if (extra.length) result.mirrors = extra;
+  return result;
 }
 
 function loadHosts() {
@@ -835,15 +840,30 @@ async function resolveKnownHost(target) {
     const id = match[1];
     const meta = await request(`https://archive.org/metadata/${id}`, { headers: { "User-Agent": BROWSER_UA } });
     if (meta.status !== 200) return null;
+    let metaJson = null;
     let files = [];
     try {
-      files = (JSON.parse(meta.body).files || []).filter((f) => f && f.name);
+      metaJson = JSON.parse(meta.body);
+      files = (metaJson.files || []).filter((f) => f && f.name);
     } catch {
       return null;
     }
     const wanted = files.find((f) => /\.(zip|rar|7z|tar|gz|iso|mp4|mkv|pdf|apk|exe|dmg|epub|flac|mp3)$/i.test(f.name)) || files[0];
     if (!wanted) return null;
-    return { url: `https://archive.org/download/${id}/${encodeURIComponent(wanted.name)}`, filename: wanted.name };
+    // The item's own download servers: the page can take different pieces of
+    // the file from each of them at once (Archive.org answers ranged requests
+    // for the same file from every one of its nodes).
+    const canonical = `https://archive.org/download/${id}/${encodeURIComponent(wanted.name)}`;
+    const dir = String(metaJson.dir || "").replace(/\/+$/, "");
+    const nodes = [metaJson.server, metaJson.d1, metaJson.d2].filter((h) => typeof h === "string" && /^[\w.-]+$/.test(h));
+    const mirrors = [];
+    for (const node of nodes) {
+      const link = dir
+        ? `https://${node}${dir}/${encodeURIComponent(wanted.name)}`
+        : `https://${node}/download/${id}/${encodeURIComponent(wanted.name)}`;
+      if (link !== canonical && !mirrors.includes(link)) mirrors.push(link);
+    }
+    return { url: canonical, filename: wanted.name, mirrors };
   }
   if (host === "mediafire.com") {
     const page = await request(target, { headers: { "User-Agent": BROWSER_UA, Accept: "text/html" } });
@@ -1007,7 +1027,7 @@ async function resolveAny(target, wantAi) {
     if (known && known.url) {
       const direct = await probeDirect(known.url);
       if (direct) {
-        return fileResult(direct, known.filename || nameFromDirect(direct, fileNameFromPage("", target)));
+        return fileResult(direct, known.filename || nameFromDirect(direct, fileNameFromPage("", target)), known.mirrors);
       }
     }
   } catch {}
