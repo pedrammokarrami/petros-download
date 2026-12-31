@@ -1339,17 +1339,29 @@ function engineHits(engine, html) {
     return true;
   };
   const blocks = (marker) => html.split(marker).slice(1).map((part) => part.slice(0, 5000));
-  // Every engine puts one result in its own block; the first outside link in a
-  // block is that result's title link.
+  // One result per block: its title is the longest outside link whose text is a
+  // title rather than a URL; Bing's site link (class tilk) carries the address
+  // when the title anchor itself is a redirect.
+  const pick = (block) => {
+    const anchors = searchAnchors(block).filter((anchor) => anchor.href && anchor.href !== "#" && !/(^|\s)(trgr_icon|acf-link__link|mc_vtvc_link)(\s|$)/.test(anchor.cls));
+    const titled = anchors.filter((anchor) => /^https?:\/\//i.test(anchor.href) && !/https?:\/\//.test(anchor.text) && anchor.text.length >= 6);
+    if (titled.length) return titled.sort((a, b) => b.text.length - a.text.length)[0];
+    const site = anchors.find((anchor) => /(^|\s)tilk(\s|$)/.test(anchor.cls) || /^https?:\/\//i.test(anchor.href));
+    if (!site) return null;
+    const text = site.text.replace(/https?:\/\/\S+/, "").replace(/\s*›.*$/, "").trim();
+    return { href: site.href, text: text || site.text };
+  };
   if (engine === "bing") {
     for (const block of blocks(/<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>/i)) {
-      for (const anchor of searchAnchors(block)) if (push(anchor.href, anchor.text)) break;
+      const hit = pick(block);
+      if (hit) push(hit.href, hit.text);
     }
     return hits;
   }
   if (engine === "yahoo") {
     for (const block of blocks(/<div[^>]*class="[^"]*algo[^"]*"[^>]*>/i)) {
-      for (const anchor of searchAnchors(block)) if (push(anchor.href, anchor.text)) break;
+      const hit = pick(block);
+      if (hit) push(hit.href, hit.text);
     }
     return hits;
   }
