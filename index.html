@@ -1745,7 +1745,7 @@
         <button type="button" class="sched-chip" id="schedToggle" aria-expanded="false" aria-controls="schedPanel"></button>
         <div class="sched-panel" id="schedPanel" hidden>
           <label class="sched-label" for="schedAt" data-i18n="scheduleAt"></label>
-          <input type="datetime-local" id="schedAt" class="sched-input" />
+          <input type="datetime-local" id="schedAt" class="sched-input" step="1" />
           <button type="button" class="sched-clear" id="schedClear" data-i18n="scheduleNow"></button>
         </div>
       </div>
@@ -3968,7 +3968,7 @@ const schedClear = $('#schedClear');
 function localInputValue(timestamp) {
   const at = new Date(timestamp);
   const pad = (value) => String(value).padStart(2, '0');
-  return at.getFullYear() + '-' + pad(at.getMonth() + 1) + '-' + pad(at.getDate()) + 'T' + pad(at.getHours()) + ':' + pad(at.getMinutes());
+  return at.getFullYear() + '-' + pad(at.getMonth() + 1) + '-' + pad(at.getDate()) + 'T' + pad(at.getHours()) + ':' + pad(at.getMinutes()) + ':' + pad(at.getSeconds());
 }
 if (schedToggle && schedPanel && schedInput) {
   schedToggle.addEventListener('click', () => {
@@ -4322,6 +4322,16 @@ async function init() {
   if (homeBtn) homeBtn.setAttribute('aria-current', 'page');
   wake();
   initLocalAi();
+  window.petrosStats = () => ({
+    capacity: Math.round(state.linkCapacity || 0),
+    jobs: Array.from(state.downloads.values()).map((job) => ({
+      name: job.name,
+      status: job.status,
+      share: job.share || 0,
+      speed: Math.round(job.speed || 0),
+      throttled: Boolean(job._throttled),
+    })),
+  });
   window.__appReady = true;
 }
 
