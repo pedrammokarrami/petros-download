@@ -1238,14 +1238,34 @@ async function archiveSearch(query, limit) {
   }
 }
 
+// One archive.org item's metadata is asked for once and kept for ten minutes:
+// the same item turns up in several of a round's queries.
+const archiveMetaCache = new Map();
+async function archiveMetadata(identifier) {
+  const cached = archiveMetaCache.get(identifier);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.json;
+  try {
+    const meta = await request("https://archive.org/metadata/" + encodeURIComponent(identifier), {
+      headers: { "User-Agent": BROWSER_UA },
+    });
+    if (meta.status !== 200) return null;
+    const json = JSON.parse(meta.body);
+    archiveMetaCache.set(identifier, { at: Date.now(), json });
+    if (archiveMetaCache.size > 200) {
+      const oldest = [...archiveMetaCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (oldest) archiveMetaCache.delete(oldest[0]);
+    }
+    return json;
+  } catch {
+    return null;
+  }
+}
+
 async function archiveCandidates(item, words, exts) {
   const out = [];
   try {
-    const meta = await request("https://archive.org/metadata/" + encodeURIComponent(item.identifier), {
-      headers: { "User-Agent": BROWSER_UA },
-    });
-    if (meta.status !== 200) return out;
-    const json = JSON.parse(meta.body);
+    const json = await archiveMetadata(item.identifier);
+    if (!json) return out;
     const metaTitle = json.metadata && json.metadata.title;
     const title = Array.isArray(metaTitle) ? metaTitle.join(" ") : String(metaTitle || item.title || item.identifier);
     for (const file of Array.isArray(json.files) ? json.files : []) {
@@ -1750,7 +1770,17 @@ async function deepResearch(query, options = {}) {
       round === 0 && queries.length
         ? queries.concat(fmhySiteQueries(query, 2), ["site:github.com " + query, "site:sourceforge.net " + query])
         : queries;
-    for (const planned of plan) await searchOne(planned);
+    // A round's queries run a few at a time: the same search in parallel reaches
+    // the deadline answers much sooner than one after another.
+    const queue = plan.slice();
+    const workers = Array.from({ length: Math.max(1, Math.min(3, queue.length)) }, async () => {
+      for (;;) {
+        const planned = queue.shift();
+        if (!planned || Date.now() > deadline) return;
+        await searchOne(planned);
+      }
+    });
+    await Promise.all(workers);
     if (round >= depth || Date.now() > deadline) break;
     const top = best(5);
     if (!top.length) break;

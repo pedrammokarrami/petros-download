@@ -2043,7 +2043,7 @@ const STRINGS = {
     deepTitle: 'Deep search', deepPlaceholder: 'Describe the file you want (name, subject, kind)', deepGo: 'Research',
     deepDepthLabel: 'How deep to search', deepQuick: 'Quick', deepDeep: 'Deep', deepDeeper: 'Deeper',
     deepEmpty: 'Write what you want to find — the research looks through the file hosts for the best matching files.',
-    deepSearching: 'Researching the file hosts…', deepNoResults: 'Nothing downloadable found for that request.',
+    deepSearching: 'Researching the file hosts…', deepWorking: 'Searching the file hosts for real files — this usually takes 20 to 60 seconds.', deepNoResults: 'Nothing downloadable found for that request.',
     deepFound: 'best files found', deepDownload: 'Download this file',
     nav_home: 'Downloads', nav_search: 'Search', nav_files: 'Files', nav_settings: 'Settings',
     searchPlaceholder: 'Search downloads and files',
@@ -2109,7 +2109,7 @@ const STRINGS = {
     deepTitle: 'جستجوی عمیق', deepPlaceholder: 'بنویس چه فایلی می‌خواهی (نام، موضوع، نوع)', deepGo: 'جستجو کن',
     deepDepthLabel: 'عمق جستجو', deepQuick: 'سریع', deepDeep: 'عمیق', deepDeeper: 'بسیار عمیق',
     deepEmpty: 'بنویس دنبال چه هستی — جستجو میان هاست‌های فایل می‌گردد و بهترین فایل‌های منطبق را پیدا می‌کند.',
-    deepSearching: 'دارد هاست‌های فایل را می‌کاود…', deepNoResults: 'چیزی برای دانلود پیدا نشد.',
+    deepSearching: 'دارد هاست‌های فایل را می‌کاود…', deepWorking: 'دارد میان هاست‌های فایل دنبال فایل‌های واقعی می‌گردد — معمولاً ۲۰ تا ۶۰ ثانیه طول می‌کشد.', deepNoResults: 'چیزی برای دانلود پیدا نشد.',
     deepFound: 'بهترین فایل پیدا شد', deepDownload: 'دانلود این فایل',
     nav_home: 'دانلودها', nav_search: 'جستجو', nav_files: 'فایل‌ها', nav_settings: 'تنظیمات',
     searchPlaceholder: 'جستجو در دانلودها و فایل‌ها',
@@ -3790,10 +3790,10 @@ function renderDeep() {
   if (!list || !empty) return;
   list.replaceChildren();
   const results = deepState.results;
-  if (count) count.textContent = num(results.length);
+  if (count) count.textContent = deepState.busy && !results.length ? '…' : num(results.length);
   if (!results.length) {
     empty.hidden = false;
-    empty.textContent = deepState.asked && !deepState.busy ? t('deepNoResults') : t('deepEmpty');
+    empty.textContent = deepState.busy ? t('deepWorking') : deepState.asked ? t('deepNoResults') : t('deepEmpty');
     return;
   }
   empty.hidden = true;
@@ -3840,10 +3840,14 @@ async function runDeepResearch() {
   deepState.asked = query;
   deepState.results = [];
   if (button) button.disabled = true;
-  if (status) {
+  const began = Date.now();
+  const paintStatus = () => {
+    if (!status) return;
     status.hidden = false;
-    status.textContent = t('deepSearching') + ' «' + query + '»';
-  }
+    status.textContent = t('deepSearching') + ' «' + query + '» · ' + Math.round((Date.now() - began) / 1000) + 's';
+  };
+  paintStatus();
+  const ticker = setInterval(paintStatus, 1000);
   renderDeep();
   try {
     const depth = $('#deepDepth') ? $('#deepDepth').value : '2';
@@ -3864,6 +3868,7 @@ async function runDeepResearch() {
     deepState.results = [];
     if (status) status.textContent = t('deepNoResults');
   } finally {
+    clearInterval(ticker);
     deepState.busy = false;
     if (button) button.disabled = false;
     renderDeep();
