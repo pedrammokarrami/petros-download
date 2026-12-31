@@ -3793,13 +3793,12 @@ function tickDownloads(now, dt) {
       if (job.speed < 600) job.speed = 0;
       totalSpeed += job.speed;
       runningCount += 1;
-      job._shareBytes = (job._shareBytes || 0) + Math.max(0, delta);
+      if (now < (state.probeUntil || 0)) state.probeBytes = (state.probeBytes || 0) + Math.max(0, delta);
       tuneConnections(job, now);
     } else if (job.status !== 'running') {
       job.speed = 0;
       job._lastBytes = job.received;
       job._targetSpeed = 0;
-      job._shareBytes = 0;
     }
     if (rec) {
       const waveState = job.status === 'failed' ? 'failed' : job.status === 'paused' ? 'paused' : 'active';
@@ -3807,7 +3806,7 @@ function tickDownloads(now, dt) {
       rec.wave.set(waveState, energy);
     }
   }
-  applyShareTargets(now);
+  applyShareTargets(now, runningCount);
   if (now - lastPaint > 120) {
     lastPaint = now;
     for (const job of state.downloads.values()) updateActiveRow(job);
@@ -3815,38 +3814,50 @@ function tickDownloads(now, dt) {
   }
 }
 
-// Each running download may take its percentage of the line: over the last
-// half second a download that took more than its share is held to just under
-// it, while a download at or below its share runs free (so the line is never
-// left idle and the capping cannot collapse into a slow spiral). With 75 and
-// 25 the faster one settles at three quarters of the line and the other at a
-// quarter. A download with no share set counts as 100, so two untouched
-// downloads split the line equally. A single download is never held back.
-function applyShareTargets(now) {
+// Each running download may take its percentage of the line. The line's own
+// speed is measured from the bytes that really arrive while the caps are off
+// (for a moment when the set of downloads changes, and again every 20
+// seconds); between measurements each download is held to its share of that
+// fixed figure, so capping one can never shrink the figure itself. A download
+// with no share set counts as 100, so two untouched downloads split the line
+// equally, and 80/5/15 gives each exactly that part. One download is never
+// held back.
+function beginShareProbe(now, seconds) {
+  state.probeAt = now;
+  state.probeStart = now;
+  state.probeUntil = now + seconds;
+  state.probeBytes = 0;
+  state.probeOpen = true;
+}
+
+function applyShareTargets(now, runningCount) {
+  if (runningCount !== state.shareJobs) {
+    state.shareJobs = runningCount;
+    state.capacity = 0;
+    beginShareProbe(now, 1800);
+  }
+  if (state.probeOpen && now >= (state.probeUntil || 0)) {
+    state.probeOpen = false;
+    const measured = (state.probeBytes || 0) / Math.max(0.4, (now - (state.probeStart || now)) / 1000);
+    if (measured > 4096) state.capacity = measured;
+  }
+  if (runningCount > 0 && now - (state.probeAt || 0) > 20000) beginShareProbe(now, 2000);
   if (!state.shareAt) state.shareAt = now;
-  const elapsed = now - state.shareAt;
-  if (elapsed < 500) return;
+  if (now - state.shareAt < 500) return;
   state.shareAt = now;
   const running = [];
   let sum = 0;
-  let total = 0;
   for (const job of state.downloads.values()) {
     if (job.status !== 'running') continue;
-    job._rate = (job._shareBytes || 0) / (elapsed / 1000);
-    job._shareBytes = 0;
     job._weight = job.share > 0 ? job.share : 100;
     sum += job._weight;
-    total += job._rate;
     running.push(job);
   }
+  const probing = now < (state.probeUntil || 0);
   for (const job of running) {
-    if (running.length < 2 || !(sum > 0) || !(total > 0)) {
-      job._targetSpeed = 0;
-      continue;
-    }
-    const fair = job._weight / sum;
-    const actual = job._rate / total;
-    job._targetSpeed = actual > fair * 1.12 ? total * fair * 0.95 : 0;
+    job._targetSpeed = !probing && running.length > 1 && sum > 0 && (state.capacity || 0) > 0
+      ? state.capacity * (job._weight / sum) * 0.95
+      : 0;
   }
 }
 
