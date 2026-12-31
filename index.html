@@ -1662,6 +1662,45 @@
     main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
   }
 </style>
+<style id="petros-sched">
+  /* ============================================================
+     v1.1 — a download can wait for a start time, and the running
+     downloads share the line by the percentage set on each row.
+     ============================================================ */
+  .sched-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-block: 0 12px; }
+  .sched-chip {
+    display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px;
+    border-radius: 999px; cursor: pointer; font-size: 12.5px; font-weight: 600;
+    color: #b7c3d6; background: rgba(24, 26, 33, 0.72); border: 1px solid rgba(235, 212, 178, 0.18);
+    box-shadow: var(--shadow-btn-subtle);
+  }
+  .sched-chip[aria-expanded="true"], .sched-chip.armed { color: #ffe2b0; border-color: rgba(242, 190, 107, 0.55); }
+  .sched-chip svg { width: 16px; height: 16px; }
+  .sched-panel {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+    padding: 10px 14px; border-radius: 20px; background: rgba(15, 17, 22, 0.92);
+    border: 1px solid var(--border-neutral); box-shadow: var(--shadow-panel);
+  }
+  .sched-panel[hidden] { display: none; }
+  .sched-label { font-size: 12px; color: var(--text-secondary); }
+  .sched-input {
+    height: 40px; padding: 0 10px; border-radius: 12px; font: inherit; font-size: 13px;
+    color: var(--text-primary); background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-neutral);
+  }
+  .sched-clear {
+    height: 40px; padding: 0 14px; border-radius: 999px; cursor: pointer; font-size: 12px;
+    color: #ffe2b0; background: rgba(216, 155, 72, 0.12); border: 1px solid rgba(242, 190, 107, 0.45);
+  }
+  .row-share {
+    display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 12px;
+    border-radius: 16px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-neutral);
+  }
+  .row-share[hidden] { display: none; }
+  .share-label { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+  .share-input { flex: 1; min-width: 90px; accent-color: #d89b48; }
+  .share-value { font-size: 12px; font-weight: 700; color: #f2be6b; min-width: 52px; text-align: end; }
+  .row-sub .sub-share { color: #f2be6b; }
+</style>
 </head>
 <body>
 <canvas id="void" aria-hidden="true"></canvas>
@@ -1701,6 +1740,14 @@
       </form>
       <div class="add-wrap enter" style="--from: translate3d(0,18px,0) scale(.84); --d: 170ms">
         <button class="add-btn" id="addBtn" type="submit" form="form"></button>
+      </div>
+      <div class="sched-wrap enter" style="--from: translate3d(0,12px,0) scale(.94); --d: 210ms">
+        <button type="button" class="sched-chip" id="schedToggle" aria-expanded="false" aria-controls="schedPanel"></button>
+        <div class="sched-panel" id="schedPanel" hidden>
+          <label class="sched-label" for="schedAt" data-i18n="scheduleAt"></label>
+          <input type="datetime-local" id="schedAt" class="sched-input" />
+          <button type="button" class="sched-clear" id="schedClear" data-i18n="scheduleNow"></button>
+        </div>
       </div>
 
       <div class="home-grid">
@@ -1901,6 +1948,8 @@ const ICON = {
   settings: SVG_OPEN + '<path d="M4 7h8.6"/><circle cx="15.4" cy="7" r="2.2"/><path d="M20 7h-2.4"/><path d="M4 17h2.4"/><circle cx="8.6" cy="17" r="2.2"/><path d="M11.2 17H20"/></svg>',
   download: SVG_OPEN + '<path d="M12 4v10M8 11l4 4 4-4M5 19h14"/></svg>',
   arrow: SVG_OPEN + '<path d="M5 12h13M12.5 6.5L18 12l-5.5 5.5"/></svg>',
+  clock: SVG_OPEN + '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 1.8"/></svg>',
+  gauge: SVG_OPEN + '<path d="M5 16a7 7 0 1 1 14 0"/><path d="M12 16l3.4-4.6"/></svg>',
 };
 
 const STRINGS = {
@@ -1920,6 +1969,8 @@ const STRINGS = {
     open: 'Open', save: 'Save to device', share: 'Share', delete: 'Delete',
     status_checking: 'Checking link…', status_preparing: 'Server is preparing the file…', status_running: 'Downloading', status_paused: 'Paused', status_failed: 'Failed', status_done: 'Done',
     eta: 'ETA', etaAt: 'finishes', status_retrying: 'Retrying…',
+    schedule: 'Schedule', scheduleAt: 'Start at', scheduleNow: 'Start now', startsAt: 'Starts', status_scheduled: 'Scheduled',
+    bandwidth: 'Bandwidth share', shareAuto: 'Auto',
     nav_home: 'Downloads', nav_search: 'Search', nav_files: 'Files', nav_settings: 'Settings',
     searchPlaceholder: 'Search downloads and files',
     emptySearch: 'Nothing matches yet — type a name to search.',
@@ -1978,6 +2029,8 @@ const STRINGS = {
     open: 'باز کردن', save: 'ذخیره در دستگاه', share: 'اشتراک', delete: 'پاک کردن',
     status_checking: 'بررسی لینک…', status_preparing: 'سرور دارد فایل را آماده می‌کند…', status_running: 'در حال دانلود', status_paused: 'متوقف', status_failed: 'خطا', status_done: 'تمام شد',
     eta: 'باقی‌مانده', etaAt: 'پایان', status_retrying: 'تلاش دوباره…',
+    schedule: 'زمان‌بندی', scheduleAt: 'شروع در', scheduleNow: 'همین حالا', startsAt: 'شروع', status_scheduled: 'زمان‌بندی‌شده',
+    bandwidth: 'سهم پهنای باند', shareAuto: 'خودکار',
     nav_home: 'دانلودها', nav_search: 'جستجو', nav_files: 'فایل‌ها', nav_settings: 'تنظیمات',
     searchPlaceholder: 'جستجو در دانلودها و فایل‌ها',
     emptySearch: 'چیزی پیدا نشد — نامی تایپ کن.',
@@ -2078,6 +2131,12 @@ const state = {
   view: 'home',
   filter: 'all',
   query: '',
+  // Bandwidth sharing: the speed the line has shown, and the set of downloads
+  // it was measured for (a change re-measures the line).
+  linkCapacity: 0,
+  linkJobs: 0,
+  linkProbeAt: 0,
+  linkProbeUntil: 0,
 };
 
 /* ------------------------------------------------------------ file kinds */
@@ -2356,6 +2415,7 @@ function applyLanguage() {
   if (appsClose) appsClose.innerHTML = ICON.cancel;
   syncPlatformLabels();
   syncPanelTabs();
+  syncSchedule();
 }
 
 /* ------------------------------------------------------------------ chips */
@@ -2397,14 +2457,20 @@ function createActiveRow(job) {
     + '<div class="row-top">'
     + '  <div class="row-id">'
     + '    <span class="row-name"></span>'
-    + '    <span class="row-sub"><span class="sub-size"></span><span class="sub-speed"></span><span class="sub-eta"></span></span>'
+    + '    <span class="row-sub"><span class="sub-size"></span><span class="sub-speed"></span><span class="sub-eta"></span><span class="sub-share"></span></span>'
     + '  </div>'
     + '  <span class="row-pct" dir="ltr"></span>'
     + '</div>'
     + '<div class="wave-box"><span class="wave-fill"></span><canvas class="row-wave" aria-hidden="true"></canvas></div>'
     + '<div class="row-actions">'
     + '  <button class="orb-btn toggle" type="button"></button>'
+    + '  <button class="orb-btn share" type="button"></button>'
     + '  <button class="orb-btn danger cancel" type="button"></button>'
+    + '</div>'
+    + '<div class="row-share" hidden>'
+    + '  <span class="share-label" data-i18n="bandwidth"></span>'
+    + '  <input class="share-input" type="range" min="0" max="100" step="5" value="0" />'
+    + '  <span class="share-value" dir="ltr"></span>'
     + '</div>'
     + '<p class="row-error" hidden></p>';
   const refs = {
@@ -2412,16 +2478,32 @@ function createActiveRow(job) {
     subSize: el.querySelector('.sub-size'),
     subSpeed: el.querySelector('.sub-speed'),
     subEta: el.querySelector('.sub-eta'),
+    subShare: el.querySelector('.sub-share'),
     pct: el.querySelector('.row-pct'),
     fill: el.querySelector('.wave-fill'),
     toggle: el.querySelector('.toggle'),
+    shareBtn: el.querySelector('.orb-btn.share'),
     cancel: el.querySelector('.cancel'),
+    shareRow: el.querySelector('.row-share'),
+    shareInput: el.querySelector('.share-input'),
+    shareValue: el.querySelector('.share-value'),
     error: el.querySelector('.row-error'),
     wave: el.querySelector('.row-wave'),
   };
+  refs.shareBtn.innerHTML = ICON.gauge;
   refs.toggle.addEventListener('click', () => {
-    if (job.status === 'paused') resumeJob(job);
+    if (job.status === 'scheduled') beginScheduledJob(job);
+    else if (job.status === 'paused') resumeJob(job);
     else if (job.status === 'running') pauseJob(job);
+  });
+  refs.shareBtn.addEventListener('click', () => {
+    refs.shareRow.hidden = !refs.shareRow.hidden;
+    refs.shareBtn.setAttribute('aria-pressed', String(!refs.shareRow.hidden));
+  });
+  refs.shareBtn.setAttribute('aria-pressed', 'false');
+  refs.shareInput.addEventListener('input', () => {
+    job.share = Number(refs.shareInput.value) || 0;
+    updateActiveRow(job);
   });
   refs.cancel.addEventListener('click', () => cancelJob(job));
   const rec = { el, refs, wave: new WaveField(refs.wave), job };
@@ -2433,6 +2515,18 @@ function progressOf(job) {
   if (job.total > 0) return Math.min(100, (job.received / job.total) * 100);
   if (job.status === 'probing') return Math.min(100, job.prep || 0);
   return job.status === 'done' ? 100 : 0;
+}
+
+// "20:45" for a time today, "05 Jan 20:45" for another day.
+function clockAt(timestamp) {
+  if (!timestamp) return '—';
+  const at = new Date(timestamp);
+  const clock = String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0');
+  const now = new Date();
+  const sameDay = at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth() && at.getDate() === now.getDate();
+  if (sameDay) return clock;
+  const day = String(at.getDate()).padStart(2, '0') + '/' + String(at.getMonth() + 1).padStart(2, '0');
+  return day + ' ' + clock;
 }
 
 // "ETA 12m 30s · finishes 20:45": the time left and the clock time it ends at.
@@ -2460,7 +2554,11 @@ function updateActiveRow(job) {
   if (refs.pct.textContent !== pctText) refs.pct.textContent = pctText;
   refs.fill.style.width = pct.toFixed(1) + '%';
 
-  if (job.status === 'probing') {
+  if (job.status === 'scheduled') {
+    refs.subSize.textContent = t('startsAt') + ' ' + clockAt(job.scheduledAt);
+    refs.subSpeed.textContent = t('status_scheduled');
+    refs.subEta.textContent = '';
+  } else if (job.status === 'probing') {
     const checking = !(job.prep > 0);
     refs.subSize.textContent = checking ? t('status_checking') : t('status_preparing') + ' ' + num(Math.round(job.prep || 0)) + '%';
     refs.subSpeed.textContent = '';
@@ -2471,15 +2569,19 @@ function updateActiveRow(job) {
     const eta = job.speed > 0 && job.total > job.received ? (job.total - job.received) / job.speed : Infinity;
     refs.subEta.textContent = job.status === 'running' && !job.retrying ? etaLabel(eta) : '';
   }
+  refs.subShare.textContent = job.share > 0 ? job.share + '%' : '';
+  if (Number(refs.shareInput.value) !== (job.share || 0)) refs.shareInput.value = String(job.share || 0);
+  refs.shareValue.textContent = job.share > 0 ? job.share + '%' : t('shareAuto');
+  refs.shareBtn.setAttribute('aria-label', t('bandwidth'));
 
-  const canToggle = job.status === 'running' || job.status === 'paused';
+  const canToggle = job.status === 'running' || job.status === 'paused' || job.status === 'scheduled';
   refs.toggle.disabled = !canToggle;
-  const toggleIcon = job.status === 'paused' ? ICON.play : ICON.pause;
-  if (refs.toggle.dataset.icon !== (job.status === 'paused' ? 'play' : 'pause')) {
-    refs.toggle.dataset.icon = job.status === 'paused' ? 'play' : 'pause';
-    refs.toggle.innerHTML = toggleIcon;
+  const toggleName = job.status === 'paused' || job.status === 'scheduled' ? 'play' : 'pause';
+  if (refs.toggle.dataset.icon !== toggleName) {
+    refs.toggle.dataset.icon = toggleName;
+    refs.toggle.innerHTML = toggleName === 'play' ? ICON.play : ICON.pause;
   }
-  refs.toggle.setAttribute('aria-label', job.status === 'paused' ? t('resume') : t('pause'));
+  refs.toggle.setAttribute('aria-label', job.status === 'paused' ? t('resume') : job.status === 'scheduled' ? t('scheduleNow') : t('pause'));
   const cancelIcon = job.status === 'failed' ? 'remove' : 'cancel';
   if (refs.cancel.dataset.icon !== cancelIcon) {
     refs.cancel.dataset.icon = cancelIcon;
@@ -2957,6 +3059,7 @@ async function pullRange(job, start, size, state, signal, onPiece) {
         const offset = start + state.got;
         await onPiece(value, offset);
         state.got += value.length;
+        await pace(job, value.length);
       }
       failures = 0;
     } catch (error) {
@@ -3353,6 +3456,8 @@ function resumeJob(job) {
 function cancelJob(job) {
   job.canceled = true;
   job.pausedAfterAbort = false;
+  clearTimeout(job.schedTimer);
+  job.schedTimer = 0;
   try { if (job.controller) job.controller.abort(); } catch {}
   if (job.disk) {
     const disk = job.disk;
@@ -3372,18 +3477,24 @@ function startDownload(rawUrl) {
   const url = String(rawUrl || '').trim();
   if (!url) return;
   wake();
+  const when = schedTime && schedTime > Date.now() ? schedTime : 0;
   const job = {
     id: uid(),
     url,
     name: nameFromUrl(url),
     total: 0,
     received: 0,
-    status: 'probing',
+    status: when ? 'scheduled' : 'probing',
+    scheduledAt: when,
+    schedTimer: 0,
+    share: 0,
     buffer: null,
     segments: [],
     controller: null,
     connections: CONNECTIONS,
-    picker: pickSaveTarget(nameFromUrl(url)),
+    // A scheduled download starts with no user gesture in hand, so it does not
+    // ask for a save location when it is added; it uses the page's storage.
+    picker: when ? null : pickSaveTarget(nameFromUrl(url)),
     type: '',
     speed: 0,
     prep: 0,
@@ -3397,6 +3508,41 @@ function startDownload(rawUrl) {
   updateActiveRow(job);
   syncCounts();
   renderSearch();
+  if (when) armScheduledJob(job);
+  else startJob(job);
+}
+
+/* --------------------------------------------------------- start scheduling */
+let schedTime = 0;
+
+function syncSchedule() {
+  const chip = $('#schedToggle');
+  if (!chip) return;
+  const armed = schedTime > Date.now();
+  chip.classList.toggle('armed', armed);
+  chip.innerHTML = ICON.clock + '<span>' + (armed ? t('startsAt') + ' ' + clockAt(schedTime) : t('schedule')) + '</span>';
+}
+
+function armScheduledJob(job) {
+  clearTimeout(job.schedTimer);
+  const wait = Math.max(0, job.scheduledAt - Date.now());
+  job.schedTimer = setTimeout(() => {
+    if (job.canceled) return;
+    if (Date.now() < job.scheduledAt) return armScheduledJob(job);
+    beginScheduledJob(job);
+  }, Math.min(wait, 2147483647));
+}
+
+function beginScheduledJob(job) {
+  if (job.canceled || job.status !== 'scheduled') return;
+  clearTimeout(job.schedTimer);
+  job.schedTimer = 0;
+  job.scheduledAt = 0;
+  job.status = 'probing';
+  job.prep = 0;
+  updateActiveRow(job);
+  syncCounts();
+  wake();
   startJob(job);
 }
 
@@ -3661,10 +3807,81 @@ function tickDownloads(now, dt) {
       rec.wave.set(waveState, energy);
     }
   }
+  updateLinkCapacity(totalSpeed, runningCount, now);
   if (now - lastPaint > 120) {
     lastPaint = now;
     for (const job of state.downloads.values()) updateActiveRow(job);
     updateSpeedPill(totalSpeed, runningCount);
+  }
+}
+
+// The line's speed is whatever the running downloads together achieve while
+// nobody is held back: measured when the set of downloads changes and briefly
+// every 20 seconds, so the percentages always split the real bandwidth.
+function updateLinkCapacity(totalSpeed, runningCount, now) {
+  if (runningCount !== state.linkJobs) {
+    state.linkJobs = runningCount;
+    state.linkCapacity = 0;
+    state.linkProbeAt = now;
+    state.linkProbeUntil = now + 1500;
+  }
+  if (runningCount > 0 && now - (state.linkProbeAt || 0) > 20000) {
+    state.linkProbeAt = now;
+    state.linkProbeUntil = now + 2000;
+  }
+  if (now < (state.linkProbeUntil || 0)) {
+    state.linkCapacity = Math.max(state.linkCapacity || 0, totalSpeed);
+  } else if (totalSpeed > (state.linkCapacity || 0)) {
+    state.linkCapacity = totalSpeed;
+  }
+  if (runningCount === 0 && now - (state.linkProbeAt || 0) > 60000) state.linkCapacity = 0;
+}
+
+// The speed this download is allowed, from its share among the running ones.
+// A download with no share set counts as 100, so two untouched downloads split
+// the line equally, and 80/5/15 gives each exactly that part of the line.
+function bandwidthBudget(job) {
+  const capacity = state.linkCapacity || 0;
+  if (!(capacity > 0)) return 0;
+  const running = [];
+  for (const item of state.downloads.values()) {
+    if (item.status === 'running') running.push(item);
+  }
+  if (running.length < 2) return 0;
+  const own = running.indexOf(job);
+  if (own < 0) return 0;
+  let total = 0;
+  let mine = 0;
+  for (const item of running) {
+    const weight = item.share > 0 ? item.share : 100;
+    total += weight;
+    if (item === job) mine = weight;
+  }
+  if (!(total > 0) || !(mine > 0)) return 0;
+  return capacity * (mine / total);
+}
+
+// Holds a download to its share: bytes are handed out by a token bucket and a
+// read that runs ahead of the budget waits for it.
+async function pace(job, bytes) {
+  const budget = bandwidthBudget(job);
+  if (!(budget > 0)) {
+    job._bucket = null;
+    job._throttled = false;
+    return;
+  }
+  const now = performance.now();
+  const bucket = job._bucket || (job._bucket = { at: now, tokens: 0 });
+  const elapsed = Math.max(0, (now - bucket.at) / 1000);
+  bucket.at = now;
+  bucket.tokens = Math.min(budget * 0.4, bucket.tokens + elapsed * budget);
+  bucket.tokens -= bytes;
+  if (bucket.tokens < 0) {
+    job._throttled = true;
+    const wait = Math.min(800, (-bucket.tokens / budget) * 1000);
+    await new Promise((done) => setTimeout(done, wait));
+  } else {
+    job._throttled = false;
   }
 }
 
@@ -3744,6 +3961,38 @@ function switchView(view) {
 }
 
 /* ------------------------------------------------------------------ events */
+const schedToggle = $('#schedToggle');
+const schedPanel = $('#schedPanel');
+const schedInput = $('#schedAt');
+const schedClear = $('#schedClear');
+function localInputValue(timestamp) {
+  const at = new Date(timestamp);
+  const pad = (value) => String(value).padStart(2, '0');
+  return at.getFullYear() + '-' + pad(at.getMonth() + 1) + '-' + pad(at.getDate()) + 'T' + pad(at.getHours()) + ':' + pad(at.getMinutes());
+}
+if (schedToggle && schedPanel && schedInput) {
+  schedToggle.addEventListener('click', () => {
+    const open = schedPanel.hidden;
+    schedPanel.hidden = !open;
+    schedToggle.setAttribute('aria-expanded', String(open));
+    if (open && !schedInput.value) {
+      schedInput.value = localInputValue(Date.now() + 5 * 60 * 1000);
+    }
+  });
+  schedInput.addEventListener('change', () => {
+    const parsed = schedInput.value ? new Date(schedInput.value).getTime() : 0;
+    schedTime = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    syncSchedule();
+  });
+  if (schedClear) {
+    schedClear.addEventListener('click', () => {
+      schedTime = 0;
+      schedInput.value = '';
+      syncSchedule();
+    });
+  }
+}
+
 const form = $('#form');
 const urlInput = $('#url');
 form.addEventListener('submit', (event) => {
