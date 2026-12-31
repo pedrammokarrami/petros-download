@@ -3815,10 +3815,12 @@ function tickDownloads(now, dt) {
   }
 }
 
-// Each running download may take its percentage of the bytes the line really
-// delivered over the last half second: with 75 and 25 the faster one is held to
-// three quarters of that and the other to a quarter, whatever the line's own
-// speed is. A download with no share set counts as 100, so two untouched
+// Each running download may take its percentage of the line: over the last
+// half second a download that took more than its share is held to just under
+// it, while a download at or below its share runs free (so the line is never
+// left idle and the capping cannot collapse into a slow spiral). With 75 and
+// 25 the faster one settles at three quarters of the line and the other at a
+// quarter. A download with no share set counts as 100, so two untouched
 // downloads split the line equally. A single download is never held back.
 function applyShareTargets(now) {
   if (!state.shareAt) state.shareAt = now;
@@ -3830,17 +3832,21 @@ function applyShareTargets(now) {
   let total = 0;
   for (const job of state.downloads.values()) {
     if (job.status !== 'running') continue;
-    const rate = (job._shareBytes || 0) / (elapsed / 1000);
+    job._rate = (job._shareBytes || 0) / (elapsed / 1000);
     job._shareBytes = 0;
     job._weight = job.share > 0 ? job.share : 100;
     sum += job._weight;
-    total += rate;
+    total += job._rate;
     running.push(job);
   }
   for (const job of running) {
-    // 0.9 keeps the lower share from creeping over its budget through the
-    // buffer of pieces already on their way.
-    job._targetSpeed = running.length > 1 && sum > 0 && total > 0 ? total * (job._weight / sum) * 0.9 : 0;
+    if (running.length < 2 || !(sum > 0) || !(total > 0)) {
+      job._targetSpeed = 0;
+      continue;
+    }
+    const fair = job._weight / sum;
+    const actual = job._rate / total;
+    job._targetSpeed = actual > fair * 1.12 ? total * fair * 0.95 : 0;
   }
 }
 
