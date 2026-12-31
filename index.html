@@ -2131,12 +2131,9 @@ const state = {
   view: 'home',
   filter: 'all',
   query: '',
-  // Bandwidth sharing: the speed the line has shown, and the set of downloads
-  // it was measured for (a change re-measures the line).
-  linkCapacity: 0,
-  linkJobs: 0,
-  linkProbeAt: 0,
-  linkProbeUntil: 0,
+  // Bandwidth sharing: the last time the shares were recomputed from the
+  // bytes each download really received.
+  shareAt: 0,
 };
 
 /* ------------------------------------------------------------ file kinds */
@@ -3796,10 +3793,13 @@ function tickDownloads(now, dt) {
       if (job.speed < 600) job.speed = 0;
       totalSpeed += job.speed;
       runningCount += 1;
+      job._shareBytes = (job._shareBytes || 0) + Math.max(0, delta);
       tuneConnections(job, now);
     } else if (job.status !== 'running') {
       job.speed = 0;
       job._lastBytes = job.received;
+      job._targetSpeed = 0;
+      job._shareBytes = 0;
     }
     if (rec) {
       const waveState = job.status === 'failed' ? 'failed' : job.status === 'paused' ? 'paused' : 'active';
@@ -3807,7 +3807,7 @@ function tickDownloads(now, dt) {
       rec.wave.set(waveState, energy);
     }
   }
-  applyShareTargets(totalSpeed, runningCount);
+  applyShareTargets(now);
   if (now - lastPaint > 120) {
     lastPaint = now;
     for (const job of state.downloads.values()) updateActiveRow(job);
@@ -3815,24 +3815,32 @@ function tickDownloads(now, dt) {
   }
 }
 
-// Each running download may take its percentage of what the line is delivering
-// right now: with 75 and 25 the faster one is held to three quarters of the
-// total and the other to a quarter, whatever the line's own speed is. A
-// download with no share set counts as 100, so two untouched downloads split
-// the line equally. A single download is never held back.
-function applyShareTargets(totalSpeed, runningCount) {
+// Each running download may take its percentage of the bytes the line really
+// delivered over the last half second: with 75 and 25 the faster one is held to
+// three quarters of that and the other to a quarter, whatever the line's own
+// speed is. A download with no share set counts as 100, so two untouched
+// downloads split the line equally. A single download is never held back.
+function applyShareTargets(now) {
+  if (!state.shareAt) state.shareAt = now;
+  const elapsed = now - state.shareAt;
+  if (elapsed < 500) return;
+  state.shareAt = now;
   const running = [];
   let sum = 0;
+  let total = 0;
   for (const job of state.downloads.values()) {
     if (job.status !== 'running') continue;
+    const rate = (job._shareBytes || 0) / (elapsed / 1000);
+    job._shareBytes = 0;
     job._weight = job.share > 0 ? job.share : 100;
     sum += job._weight;
+    total += rate;
     running.push(job);
   }
   for (const job of running) {
     // 0.9 keeps the lower share from creeping over its budget through the
     // buffer of pieces already on their way.
-    job._targetSpeed = running.length > 1 && sum > 0 && totalSpeed > 0 ? totalSpeed * (job._weight / sum) * 0.9 : 0;
+    job._targetSpeed = running.length > 1 && sum > 0 && total > 0 ? total * (job._weight / sum) * 0.9 : 0;
   }
 }
 
