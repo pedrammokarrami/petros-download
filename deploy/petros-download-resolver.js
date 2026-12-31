@@ -1347,10 +1347,13 @@ function engineHits(engine, html) {
       (anchor) => anchor.href && anchor.href !== "#" && !/(^|\s)(trgr_icon|acf-link__link|mc_vtvc_link)(\s|$)/.test(anchor.cls),
     );
     const rank = (anchor) => {
-      let score = Math.min(3, anchor.text.length / 20);
-      if (/(^|\s)tilk(\s|$)/.test(anchor.cls)) score += 2;
-      if (/^https?:\/\//i.test(anchor.href) || /[?&]u=a1/.test(anchor.href) || /^\//.test(anchor.href)) score += 2;
-      if (!/https?:\/\//.test(anchor.text)) score += 1;
+      let score = 0;
+      const text = anchor.text.trim();
+      if (/https?:\/\//.test(text)) score -= 2;
+      else if (text.length >= 8 && text.length <= 120) score += 2;
+      if (/^[\w-]+(\.[\w-]+)+$/.test(text)) score -= 1;
+      if (/(^|\s)tilk(\s|$)/.test(anchor.cls)) score += 1;
+      if (/^https?:\/\//i.test(anchor.href) || /[?&]u=a1/.test(anchor.href) || /^\//.test(anchor.href)) score += 1;
       return score;
     };
     for (const anchor of anchors.sort((a, b) => rank(b) - rank(a))) {
@@ -1466,7 +1469,7 @@ async function webSearch(query, limit) {
   // Bing and Yahoo answer from the server's region; Mojeek and the DuckDuckGo
   // pages are tried after them when a query still needs results.
   const engines = [
-    ["bing", "https://www.bing.com/search?q=" + encodeURIComponent(query) + "&setlang=en&cc=us"],
+    ["bing", "https://www.bing.com/search?q=" + encodeURIComponent(query) + "&mkt=en-US&setlang=en"],
     ["yahoo", "https://search.yahoo.com/search?p=" + encodeURIComponent(query)],
     ["mojeek", "https://www.mojeek.com/search?q=" + encodeURIComponent(query)],
     ["ddg", "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query)],
@@ -1483,10 +1486,12 @@ async function webSearch(query, limit) {
       engine,
       query: query.slice(0, 60),
       status: page.status,
+      url: page.url.slice(0, 140),
+      title: decodeEntities(((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(page.body) || [])[1] || "").trim()).slice(0, 80),
       bytes: page.body.length,
       hits: hits.length,
       samples: hits.length
-        ? undefined
+        ? hits.slice(0, 3).map((hit) => ({ t: hit.title.slice(0, 36), h: hit.url.slice(0, 50) }))
         : searchAnchors(page.body)
             .filter((anchor) => anchor.text.length > 10)
             .slice(0, 5)
