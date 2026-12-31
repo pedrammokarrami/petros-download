@@ -85,12 +85,21 @@ function cleanUrl(url) {
   return url.toString();
 }
 
+// Every link on a wiki page keeps the section heading it sits under ("ROM
+// Sites", "Emulators", "Iconic Sites" …) so a search can reach the whole list
+// of a topic, not just the links whose own text happens to contain the words.
 function extractLinks(html, page) {
   const out = [];
-  const re = /<a\b[^>]*?href\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  let section = "";
+  const re = /<h([1-4])\b[^>]*>([\s\S]*?)<\/h\1>|<a\b([^>]*?)\bhref\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
   let match;
   while ((match = re.exec(html))) {
-    const raw = decodeEntities(match[1]).trim();
+    if (match[1]) {
+      const heading = decodeEntities(String(match[2]).replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+      if (heading) section = heading.slice(0, 90);
+      continue;
+    }
+    const raw = decodeEntities(match[4]).trim();
     if (!/^https?:\/\//i.test(raw)) continue;
     let url;
     try {
@@ -101,8 +110,8 @@ function extractLinks(html, page) {
     const host = url.hostname.toLowerCase().replace(/^www\./, "");
     if (SKIP_HOSTS.has(host)) continue;
     if (host === "github.com" && /^\/(fmhy|FREEMEDIAHECKYEAH)(\/|$)/i.test(url.pathname)) continue;
-    const title = decodeEntities(match[2].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 140);
-    out.push({ u: cleanUrl(url), t: title, p: page });
+    const title = decodeEntities(match[5].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 140);
+    out.push({ u: cleanUrl(url), t: title, p: page, s: section });
   }
   return out;
 }
@@ -135,8 +144,9 @@ async function main() {
         readPages.push(page);
         for (const link of extractLinks(response.body, page)) {
           if (seen.size >= MAX_LINKS) break;
-          const known = seen.get(link.u);
-          if (!known) seen.set(link.u, link);
+          const key = link.u + "|" + link.s;
+          const known = seen.get(key);
+          if (!known) seen.set(key, link);
           else if (!known.t && link.t) known.t = link.t;
         }
       } catch (error) {

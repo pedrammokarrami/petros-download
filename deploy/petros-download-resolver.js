@@ -1059,7 +1059,7 @@ async function resolveAny(target, wantAi) {
 // request. The Petros AI gateway plans the queries and orders the shortlist
 // when it answers; every step has a plain fallback, so research still works
 // without it. Setting FIRECRAWL_KEY adds Firecrawl's search as a source.
-const RESEARCH_DEADLINE_MS = Number(process.env.PETROS_RESEARCH_DEADLINE_MS || 55000);
+const RESEARCH_DEADLINE_MS = Number(process.env.PETROS_RESEARCH_DEADLINE_MS || 70000);
 const FIRECRAWL_KEY = process.env.FIRECRAWL_KEY || process.env.FIRECRAWL_API_KEY || "";
 const FILE_EXT = /\.(zip|rar|7z|tar|gz|bz2|xz|zst|iso|img|apk|exe|msi|deb|rpm|dmg|ipa|mp4|mkv|avi|mov|webm|mp3|flac|wav|ogg|m4a|pdf|epub|mobi|cbz|cbr|bin|torrent)$/i;
 const RESEARCH_STOP = new Set([
@@ -1107,7 +1107,8 @@ function fmhyIndex() {
         return null;
       }
       const title = String(link.t || "").slice(0, 140);
-      return { u: link.u, t: title, p: String(link.p || ""), host, h: (link.u + " " + title).toLowerCase() };
+      const section = String(link.s || "").slice(0, 90);
+      return { u: link.u, t: title, s: section, p: String(link.p || ""), host, h: (link.u + " " + title + " " + section + " " + String(link.p || "")).toLowerCase() };
     })
     .filter(Boolean);
   const listed = parsed && Array.isArray(parsed.hosts) ? parsed.hosts : links.map((link) => link.host);
@@ -1129,7 +1130,9 @@ function isFmhyHost(host) {
 
 // The fmhy.net links that share the most words with the request; links already
 // pointing at a file count extra, so the site's own listing is searched in
-// every research round beside Archive.org and the web.
+// every research round beside Archive.org and the web. A section heading ("ROM
+// Sites", "Emulators", "Iconic Sites" …) matches the whole list under it even
+// when the words are not in the link's own title.
 function fmhyMatches(query, limit) {
   const index = fmhyIndex();
   const words = researchWords(query);
@@ -1137,7 +1140,10 @@ function fmhyMatches(query, limit) {
   const scored = [];
   for (const link of index.links) {
     let matched = 0;
-    for (const word of words) if (link.h.includes(word)) matched += 1;
+    for (const word of words) {
+      if ((link.t + " " + link.u).toLowerCase().includes(word)) matched += 1;
+      else if ((link.s + " " + link.p).toLowerCase().includes(word)) matched += 0.7;
+    }
     if (!matched) continue;
     let score = matched / words.length;
     if (FILE_EXT.test(link.u.split("?")[0])) score += 0.35;
@@ -1198,6 +1204,7 @@ function scoreCandidate(candidate, words, exts) {
   if (candidate.downloads > 0) score += Math.min(12, Math.log10(candidate.downloads + 1) * 3);
   if (candidate.verified) score += 8;
   if (candidate.trusted) score += 4;
+  if (candidate.fmhy) score += 10;
   if (candidate.size > 0) score += 2;
   if (/(sample|trailer|screenshot|\.nfo|\.txt|cover)/i.test(candidate.name || "")) score -= 12;
   if (/(^|[/_.-])(part\s*\d+|cd\s*\d+)([/_.-]|$)/i.test(candidate.name || "")) score -= 3;
@@ -1220,7 +1227,7 @@ async function archiveSearch(query, limit) {
     encodeURIComponent(query) +
     "&fl[]=identifier&fl[]=title&fl[]=downloads&fl[]=mediatype&rows=" +
     limit +
-    "&page=1&sort[]=downloads+desc&output=json";
+    "&page=1&output=json";
   try {
     const response = await request(target, { headers: { "User-Agent": BROWSER_UA } });
     if (response.status !== 200) return [];
@@ -1287,7 +1294,7 @@ async function archiveCandidates(item, words, exts) {
     }
   } catch {}
   out.sort((a, b) => b.score - a.score);
-  return out.slice(0, 2);
+  return out.slice(0, 3);
 }
 
 // Web search without an API key: the no-JavaScript result pages of the search
@@ -1351,7 +1358,7 @@ function engineHits(engine, html) {
     } catch {
       return false;
     }
-    if (!host || /(^|\.)(bing\.com|yahoo\.com|mojeek\.com|duckduckgo\.com|microsoft\.com|msn\.com|brave\.com|ecosia\.org|startpage\.com|marginalia\.nu|searx\.be)$/i.test(host)) return false;
+    if (!host || /(^|\.)(bing\.com|yahoo\.com|mojeek\.com|duckduckgo\.com|microsoft\.com|msn\.com|brave\.com|ecosia\.org|startpage\.com|marginalia\.nu|searx\.be|google\.com|gstatic\.com)$/i.test(host)) return false;
     const text = decodeEntities(String(title || "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
     if (!text || text.length < 3 || seen.has(link)) return false;
     seen.add(link);
@@ -1423,7 +1430,7 @@ function genericHits(html) {
     } catch {
       continue;
     }
-    if (!host || /(^|\.)(bing\.com|yahoo\.com|mojeek\.com|duckduckgo\.com|microsoft\.com|msn\.com|brave\.com|ecosia\.org|startpage\.com|marginalia\.nu|searx\.be)$/i.test(host)) continue;
+    if (!host || /(^|\.)(bing\.com|yahoo\.com|mojeek\.com|duckduckgo\.com|microsoft\.com|msn\.com|brave\.com|ecosia\.org|startpage\.com|marginalia\.nu|searx\.be|google\.com|gstatic\.com)$/i.test(host)) continue;
     if (seen.has(link)) continue;
     seen.add(link);
     hits.push({ url: link, title: anchor.text.slice(0, 140) });
@@ -1490,6 +1497,7 @@ async function webSearch(query, limit, only) {
   // pages are tried after them when a query still needs results.
   const engines = [
     ["bing", "https://www.bing.com/search?q=" + encodeURIComponent(query) + "&mkt=en-US&setlang=en"],
+    ["google", "https://www.google.com/search?q=" + encodeURIComponent(query) + "&num=10&hl=en"],
     ["yahoo", "https://search.yahoo.com/search?p=" + encodeURIComponent(query)],
     ["mojeek", "https://www.mojeek.com/search?q=" + encodeURIComponent(query)],
     ["brave", "https://search.brave.com/search?q=" + encodeURIComponent(query)],
@@ -1650,7 +1658,7 @@ async function planResearchQueries(query, breadth, learnings) {
   );
   const planned = parseQueryList(text);
   if (planned.length) return [...new Set(planned)].slice(0, breadth);
-  const fallback = [query, "title:(" + query + ")", query + " file type"];
+  const fallback = [query, "title:(" + query + ")", query + " download", query + " archive", query + " iso"];
   for (const learning of learnings.slice(0, 2)) fallback.push(learning);
   return [...new Set(fallback.map((item) => String(item).trim()).filter(Boolean))].slice(0, breadth);
 }
@@ -1710,7 +1718,7 @@ async function rankWithAi(query, list) {
 }
 
 async function deepResearch(query, options = {}) {
-  const breadth = Math.max(1, Math.min(6, Number(options.breadth) || 3));
+  const breadth = Math.max(1, Math.min(8, Number(options.breadth) || 4));
   const depth = Math.max(0, Math.min(3, Number(options.depth) || 1));
   const startedAt = Date.now();
   const deadline = startedAt + RESEARCH_DEADLINE_MS;
@@ -1735,12 +1743,16 @@ async function deepResearch(query, options = {}) {
     if (!siteOnly) {
       // fmhy.net's links first: the site lists the file hosts and tools, so its
       // own entries are the closest thing to a hand-picked source.
-      for (const link of fmhyMatches(planned, 6)) {
+      for (const link of fmhyMatches(planned, 8)) {
         if (Date.now() > deadline) break;
         used.fmhy += 1;
-        add(await candidateFromHit({ url: link.u, title: link.t || link.u }, words, exts));
+        const fromFmhy = await candidateFromHit({ url: link.u, title: link.t || link.u }, words, exts);
+        if (fromFmhy) {
+          fromFmhy.fmhy = true;
+          add(fromFmhy);
+        }
       }
-      for (const item of (await archiveSearch(planned, 6)).slice(0, 4)) {
+      for (const item of (await archiveSearch(planned, 16)).slice(0, 8)) {
         if (Date.now() > deadline) break;
         used.archive += 1;
         for (const candidate of await archiveCandidates(item, words, exts)) add(candidate);
@@ -1773,7 +1785,7 @@ async function deepResearch(query, options = {}) {
     // A round's queries run a few at a time: the same search in parallel reaches
     // the deadline answers much sooner than one after another.
     const queue = plan.slice();
-    const workers = Array.from({ length: Math.max(1, Math.min(3, queue.length)) }, async () => {
+    const workers = Array.from({ length: Math.max(1, Math.min(4, queue.length)) }, async () => {
       for (;;) {
         const planned = queue.shift();
         if (!planned || Date.now() > deadline) return;
