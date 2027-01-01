@@ -1240,8 +1240,9 @@ function scoreCandidate(candidate, words, exts) {
   // A game asked for is the game, not the trailer about it; a film is the film,
   // not its soundtrack.
   const gameIntent = exts.has("iso");
-  if (gameIntent && /(trailer|teaser|leak|soundtrack|wallpaper|gameplay|walkthrough|review|ost\b|theme)/i.test(haystack)) score -= 18;
+  if (gameIntent && /(trailer|teaser|leak|soundtrack|wallpaper|gameplay|walkthrough|review|ost\b|theme|radio|album|benchmark)/i.test(haystack)) score -= 18;
   if (gameIntent && candidate.size > 100 * 1024 * 1024 && ext !== "iso" && /\.(zip|rar|7z)$/i.test(candidate.name || "")) score += 6;
+  if (gameIntent && candidate.size > 0 && candidate.size < 1024 * 1024) score -= 12;
   if (/\.torrent$/i.test(candidate.name || "")) score -= 4;
   if (candidate.downloads > 0) score += Math.min(8, Math.log10(candidate.downloads + 1) * 2);
   if (candidate.verified) score += 8;
