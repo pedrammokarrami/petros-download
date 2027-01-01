@@ -1128,6 +1128,22 @@ function isFmhyHost(host) {
   return FMHY_HOSTS.some(([entry]) => clean === entry || clean.endsWith("." + entry));
 }
 
+// Words that appear in half the wiki's video links ("4K", "1080p", "movie",
+// a year) say nothing about which link answers the request, so the FMHY
+// matching looks only at the words that narrow it.
+const FMHY_GENERIC = new Set([
+  "movie", "movies", "film", "films", "video", "videos", "series", "show", "shows", "download", "downloads",
+  "free", "best", "full", "new", "good", "quality", "high", "1080p", "720p", "2160p", "2160", "4k", "uhd",
+  "bluray", "blu-ray", "bdrip", "brrip", "webrip", "web-dl", "webdl", "hdtv", "dvdrip", "x264", "x265",
+  "hevc", "remux", "dual", "audio", "dubbed", "with", "for", "and", "the", "from", "2023", "2024", "2025",
+  "2026",
+]);
+function fmhyWords(text) {
+  const words = researchWords(text);
+  const narrow = words.filter((word) => !FMHY_GENERIC.has(word) && !/^\d+$/.test(word) && word.length >= 3);
+  return narrow.length ? narrow : [];
+}
+
 // The fmhy.net links that share the most words with the request; links already
 // pointing at a file count extra, so the site's own listing is searched in
 // every research round beside Archive.org and the web. A section heading ("ROM
@@ -1135,7 +1151,7 @@ function isFmhyHost(host) {
 // when the words are not in the link's own title.
 function fmhyMatches(query, limit) {
   const index = fmhyIndex();
-  const words = researchWords(query);
+  const words = fmhyWords(query);
   if (!index.links.length || !words.length) return [];
   const scored = [];
   for (const link of index.links) {
@@ -1159,7 +1175,7 @@ function fmhyMatches(query, limit) {
 // even when a general search would not surface it.
 function fmhySiteQueries(query, limit) {
   const index = fmhyIndex();
-  const words = researchWords(query);
+  const words = fmhyWords(query);
   if (!index.links.length || !words.length) return [];
   const scores = new Map();
   for (const link of index.links) {
@@ -1194,7 +1210,10 @@ function fmhyIntentHosts(exts, limit) {
           ? /^\/audio/i
           : /^\/(downloading|file-tools|system-tools)/i;
   // The order of the sections on the page says how close each list is to the
-  // file asked for: repacks, then game downloads, then console ROM sites.
+  // file asked for: repacks, then game downloads, then console ROM sites. For
+  // a film the wiki's own "Download Sites" (DDL) list comes first, streaming
+  // sites last: a stream is not a file to download.
+  const film = isFilmIntent(exts);
   const sectionRank = (section) => {
     const s = String(section || "");
     if (exts.has("iso")) {
@@ -1203,6 +1222,13 @@ function fmhyIntentHosts(exts, limit) {
       if (/(playstation|nintendo)\s+roms|rom sites/i.test(s)) return 2;
       if (/torrent|direct download/i.test(s)) return 1;
       return 0;
+    }
+    if (film) {
+      if (/download sites?|direct download|ddl|movie download/i.test(s)) return 4;
+      if (/download/i.test(s)) return 3;
+      if (/torrent/i.test(s)) return 2;
+      if (/stream|watch/i.test(s)) return 1;
+      return /site|directory|index|tool/i.test(s) ? 1 : 0;
     }
     if (/download|direct|stream/i.test(s)) return 2;
     return /site|directory|index|tool/i.test(s) ? 1 : 0;
@@ -1217,6 +1243,10 @@ function fmhyIntentHosts(exts, limit) {
       if (/repack/.test(titled)) rank = Math.max(rank, 4);
       else if (/\broms?\b/.test(titled)) rank = Math.max(rank, 2);
       else if (/\bgames?\b/.test(titled)) rank = Math.max(rank, 3);
+    }
+    if (film) {
+      if (/\b(ddl|ddlbase|psarips|pahe|vegamovies|hdhub4u|katmoviehd|4khdhub|mkvbase|olamovies|moviesdrive|hdencode|downloadhub|filmgo|extramovies|mlwbd|rapidmoviez|tfpdl|uhdmovies|xdmovies|moviesmod|best-moviez|moviesnipipay)\b/.test(titled)) rank = Math.max(rank, 4);
+      else if (/torrent/.test(titled)) rank = Math.max(rank, 3);
     }
     if (!rank) continue;
     ranked.push({ host: link.host, rank });
@@ -1243,27 +1273,32 @@ function fmhyIntentHosts(exts, limit) {
 // or a system image) and the queries that name that kind of file outright.
 function intentQueries(query) {
   const q = String(query || "").trim();
+  const lower = q.toLowerCase();
   if (!q) return [];
   const groups = [
     [/(game|rom|playstation|xbox|nintendo|steam|repack|\bgta\b|\biso\b|ps[1-5]\b|switch|sega|atari|emulator|بازی)/i, ["iso", "pc"]],
-    [/(movie|film|video|series|فیلم|سریال)/i, ["mkv", "1080p"]],
+    [/(movie|film|video|series|فیلم|سریال|1080p|720p|2160p|4k|uhd|blu-?ray|bdrip|brrip|web-?dl|webrip|hdtv|remux|x264|x265|hevc|dual.?audio|dubbed)/i, ["mkv", "1080p", "bluray"]],
     [/(book|ebook|pdf|manual|magazine|کتاب|مجله)/i, ["pdf", "epub"]],
     [/(music|album|song|soundtrack|آهنگ|موسیقی)/i, ["mp3", "flac"]],
     [/(app|software|program|apk|برنامه|نرم.?افزار)/i, ["apk", "setup"]],
     [/(linux|ubuntu|debian|windows|distro|سیستم.?عامل)/i, ["iso", "download"]],
   ];
   for (const [pattern, suffixes] of groups) {
-    if (pattern.test(q)) return suffixes.map((suffix) => q + " " + suffix);
+    // A suffix the query already carries ("… 1080p") is not added twice.
+    if (pattern.test(q)) return suffixes.filter((suffix) => !lower.includes(suffix)).map((suffix) => q + " " + suffix);
   }
   return [];
 }
 
 // What kind of file the words ask for: a film, a game, a book, music, a program
 // or a system image. A matching extension is worth extra points in the ranking.
+// A resolution or a release tag ("1080p", "BluRay", "WEB-DL") already says the
+// request is for a film even when the word "movie" is not in it.
+const FILM_QUERY = /(movie|film|video|clip|episode|series|فیلم|سریال|ویدیو|انیمیشن|1080p|720p|2160p|2160|4k|uhd|blu-?ray|bdrip|brrip|web-?dl|webrip|web-rip|hdtv|dvdrip|remux|x264|x265|hevc|h\.?26[45]|dual.?audio|dubbed)/i;
 function wantedExts(query) {
   const q = String(query || "").toLowerCase();
   const groups = [
-    [/(movie|film|video|clip|episode|series|فیلم|سریال|ویدیو|انیمیشن)/, ["mp4", "mkv", "avi", "mov", "webm"]],
+    [FILM_QUERY, ["mp4", "mkv", "avi", "mov", "webm"]],
     [/(game|rom|playstation|xbox|nintendo|steam|repack|\bgta\b|\biso\b|ps[1-5]\b|switch|sega|atari|emulator|بازی)/i, ["iso", "zip", "rar", "7z", "bin", "chd"]],
     [/(book|ebook|pdf|manual|magazine|کتاب|مجله|راهنما)/, ["pdf", "epub", "mobi", "cbz", "cbr"]],
     [/(music|song|album|soundtrack|آهنگ|موسیقی|آلبوم)/, ["mp3", "flac", "wav", "ogg", "m4a"]],
@@ -1273,6 +1308,11 @@ function wantedExts(query) {
   const out = new Set();
   for (const [pattern, exts] of groups) if (pattern.test(q)) for (const ext of exts) out.add(ext);
   return out;
+}
+
+// True when the request asks for a film or an episode rather than a game image.
+function isFilmIntent(exts) {
+  return Boolean(exts) && !exts.has("iso") && (exts.has("mp4") || exts.has("mkv") || exts.has("avi") || exts.has("mov") || exts.has("webm"));
 }
 
 // How well a file answers the request. Words are weighted by how much they
@@ -1311,6 +1351,31 @@ function scoreCandidate(candidate, words, exts) {
   if (gameIntent && /(trailer|teaser|leak|soundtrack|wallpaper|gameplay|walkthrough|review|ost\b|theme|radio|album|benchmark)/i.test(haystack)) score -= 18;
   if (gameIntent && candidate.size > 100 * 1024 * 1024 && ext !== "iso" && /\.(zip|rar|7z)$/i.test(candidate.name || "")) score += 6;
   if (gameIntent && candidate.size > 0 && candidate.size < 1024 * 1024) score -= 12;
+  // A film asked for is the film in the quality named, not its trailer, not a
+  // CAM recording, not a .torrent of it, and not an older film with the same
+  // title from another year.
+  if (!gameIntent && isFilmIntent(exts)) {
+    const asked = words.join(" ");
+    if (/(trailer|teaser|sample|clip|interview|featurette|behind the scenes|first look|recap|review|reaction|soundtrack|ost\b|theme|poster|wallpaper|promo)/i.test(haystack)) score -= 20;
+    if (/\.torrent$/i.test(candidate.name || "")) score -= 14;
+    if (/(^|[^a-z])(cam|camrip|hdcam|hdts|telesync|hdtc)([^a-z]|$)/i.test(haystack)) score -= 8;
+    if (/(bluray|blu-ray|bdrip|brrip|web-?dl|webrip|remux|hevc|x265|h\.?265|2160p|1080p)/i.test(haystack)) score += 6;
+    const bytes = Number(candidate.size) || 0;
+    if (bytes > 0 && bytes < 40 * 1024 * 1024) score -= 20;
+    else if (bytes > 0 && bytes < 180 * 1024 * 1024) score -= 6;
+    else if (bytes > 450 * 1024 * 1024) score += 4;
+    const askedYear = ((/(?:19|20)\d{2}/.exec(asked) || [])[0] || "");
+    if (askedYear) {
+      if (haystack.includes(askedYear)) score += 12;
+      else if (/(?:19|20)\d{2}/.test(haystack)) score -= 10;
+    }
+    const askedRes = ((/(2160p|1080p|720p|480p|4k)/i.exec(asked) || [])[0] || "").toLowerCase();
+    if (askedRes) {
+      const same = askedRes === "4k" ? /(2160p|4k)/i : new RegExp(askedRes, "i");
+      if (same.test(haystack)) score += 8;
+      else if (/(480p|720p|1080p|2160p)/i.test(haystack)) score -= 4;
+    }
+  }
   if (/\.torrent$/i.test(candidate.name || "")) score -= 4;
   if (candidate.downloads > 0) score += Math.min(8, Math.log10(candidate.downloads + 1) * 2);
   if (candidate.verified) score += 8;
@@ -1337,21 +1402,61 @@ function describeCandidate(candidate, words) {
 // version numbers are asked too (a revision number that is only in the file's
 // own numbering keeps an item out of reach otherwise).
 const ARCHIVE_FILLER = new Set(["download", "free", "best", "full", "online", "search", "get", "file", "files", "torrent", "direct", "link", "links"]);
-function archiveQueries(query) {
+// Words that describe the kind of file, not which film it is: they are kept
+// out of the title-scoped archive.org query for a film request.
+const FILM_TITLE_FILLER = new Set([
+  "movie", "movies", "film", "films", "series", "video", "videos", "clip", "clips", "episode", "episodes",
+  "1080p", "720p", "2160p", "2160", "480p", "4k", "uhd", "bluray", "blu-ray", "bdrip", "brrip", "web-dl",
+  "webdl", "webrip", "hdtv", "dvdrip", "remux", "x264", "x265", "hevc", "h264", "h265", "dual", "audio",
+  "dubbed", "good", "quality", "high", "new", "latest",
+]);
+function archiveQueries(query, exts) {
   const words = String(query || "").split(/\s+/).filter(Boolean);
   const compact = words.filter((word) => !ARCHIVE_FILLER.has(word.toLowerCase()));
   const withoutVersion = compact.filter((word) => !/^v?\d+(\.\d+)*$/i.test(word));
   const out = [String(query || "").trim()];
   if (compact.length >= 2 && compact.join(" ") !== out[0]) out.push(compact.join(" "));
   if (withoutVersion.length >= 2 && !out.includes(withoutVersion.join(" "))) out.push(withoutVersion.join(" "));
-  return [...new Set(out)].slice(0, 3);
+  // Archive.org matches every word in the whole document, so a film request
+  // ("Superman 2025 1080p") is answered with reviews and podcasts. The title is
+  // asked for directly, which is where the film's own upload is listed.
+  if (isFilmIntent(exts)) {
+    const titleWords = words
+      .map((word) => word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""))
+      .filter((word) => word.length >= 3 && !FILM_TITLE_FILLER.has(word));
+    const latin = titleWords.filter((word) => /^[a-z0-9]+$/.test(word)).slice(0, 4);
+    if (latin.length) {
+      const scoped = latin.map((word) => "title:(" + word + ")").join(" AND ") + " AND mediatype:(movies)";
+      if (!out.includes(scoped)) out.push(scoped);
+    }
+  }
+  return [...new Set(out)].slice(0, 4);
+}
+
+// How likely an archive.org search result is the file itself: a release-looking
+// title with the year asked for is read properly, a review or a podcast is not.
+function archiveDocScore(doc, words) {
+  const title = String(doc.title || "").toLowerCase();
+  let score = 0;
+  for (const word of words) if (word.length >= 3 && title.includes(word)) score += 2;
+  const asked = words.join(" ");
+  const askedYear = ((/(?:19|20)\d{2}/.exec(asked) || [])[0] || "");
+  if (askedYear) {
+    if (title.includes(askedYear)) score += 6;
+    else if (/(?:19|20)\d{2}/.test(title)) score -= 3;
+  }
+  if (/(1080p|720p|2160p|bluray|blu-ray|web-?dl|webrip|bdrip|x264|x265|hevc|remux)/i.test(title)) score += 4;
+  if (/(trailer|teaser|review|podcast|interview|reaction|clip|sample|soundtrack|poster|behind|explained|scene)/i.test(title)) score -= 5;
+  if (/\.torrent$/i.test(title)) score -= 4;
+  if (Number(doc.size) > 300 * 1024 * 1024) score += 3;
+  return score;
 }
 
 async function archiveSearch(query, limit) {
   const target =
     "https://archive.org/advancedsearch.php?q=" +
     encodeURIComponent(query) +
-    "&fl[]=identifier&fl[]=title&fl[]=downloads&fl[]=mediatype&rows=" +
+    "&fl[]=identifier&fl[]=title&fl[]=downloads&fl[]=mediatype&fl[]=item_size&rows=" +
     limit +
     "&page=1&output=json";
   try {
@@ -1363,6 +1468,7 @@ async function archiveSearch(query, limit) {
         identifier: String(doc.identifier || ""),
         title: Array.isArray(doc.title) ? doc.title.join(" ") : String(doc.title || doc.identifier || ""),
         downloads: Number(doc.downloads) || 0,
+        size: Number(doc.item_size) || 0,
         mediatype: String(doc.mediatype || ""),
       }))
       .filter((item) => item.identifier);
@@ -1933,9 +2039,13 @@ async function deepResearch(query, options = {}) {
           add(fromFmhy);
         }
       }
-      for (const archiveQuery of archiveQueries(planned)) {
+      for (const archiveQuery of archiveQueries(planned, exts)) {
         if (Date.now() > deadline) break;
-        for (const item of (await archiveSearch(archiveQuery, 12)).slice(0, 6)) {
+        const docs = await archiveSearch(archiveQuery, 12);
+        // The best-looking items are the ones whose metadata is fetched: archive
+        // orders by its own relevance, which puts reviews above the film file.
+        docs.sort((a, b) => archiveDocScore(b, words) - archiveDocScore(a, words));
+        for (const item of docs.slice(0, 6)) {
           if (Date.now() > deadline) break;
           used.archive += 1;
           for (const candidate of await archiveCandidates(item, words, exts)) add(candidate);
