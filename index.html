@@ -1738,6 +1738,195 @@
   .deep-status[hidden] { display: none; }
   .deep-why { color: #f2be6b; }
 </style>
+<style id="petros-bubbles">
+  /* ============================================================
+     v1.5 — the Search view is one floating silver search pill over
+     a brushed-slate field of glass bubble results. No cards, no
+     panels, no dock: the results are 3D orbs whose diameter is the
+     file's size, moved by a small force solver (transform only).
+     ============================================================ */
+  body.bubble-mode .topbar,
+  body.bubble-mode .app-cta,
+  body.bubble-mode #dock { display: none !important; }
+  body.bubble-mode #void { opacity: 0; }
+  body.bubble-mode main { padding: 0; max-width: none; }
+
+  .view-bubbles {
+    position: fixed; inset: 0; z-index: 4; overflow: hidden; display: block;
+    background:
+      radial-gradient(120% 70% at 50% -12%, rgba(228, 236, 244, 0.18) 0%, rgba(228, 236, 244, 0) 58%),
+      radial-gradient(130% 80% at 50% 112%, rgba(160, 174, 188, 0.2) 0%, rgba(160, 174, 188, 0) 60%),
+      linear-gradient(180deg, #181b1e 0%, #383e44 48%, #585f66 100%);
+  }
+  .view-bubbles[hidden] { display: none; }
+  .brushed-sheen {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.028) 0 2px, rgba(0, 0, 0, 0.02) 2px 4px),
+      radial-gradient(60% 40% at 78% 18%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 70%);
+    mix-blend-mode: screen;
+    opacity: 0.8;
+  }
+
+  .bubble-bar-wrap {
+    position: absolute; top: calc(env(safe-area-inset-top, 0px) + 14px);
+    inset-inline: 16px; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  }
+  .bubble-search {
+    width: min(100%, 620px); height: 58px; display: flex; align-items: center; gap: 10px;
+    padding: 0 10px 0 12px; border-radius: 999px;
+    background: linear-gradient(180deg, rgba(196, 206, 216, 0.32) 0%, rgba(74, 82, 90, 0.42) 100%);
+    border: 1px solid rgba(238, 244, 250, 0.42);
+    -webkit-backdrop-filter: blur(20px) saturate(1.35); backdrop-filter: blur(20px) saturate(1.35);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.6),
+      inset 0 -14px 24px rgba(0, 0, 0, 0.34),
+      0 16px 40px rgba(0, 0, 0, 0.5);
+  }
+  [dir="rtl"] .bubble-search { padding: 0 12px 0 10px; }
+  .bubble-ico {
+    flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
+    background: transparent; border: 0; color: #eef4fa; cursor: pointer; padding: 0;
+  }
+  .bubble-ico svg { width: 22px; height: 22px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
+  .bubble-ico:disabled { opacity: 0.55; cursor: progress; }
+  #deepInput {
+    flex: 1 1 auto; min-width: 0; height: 44px; background: transparent; border: 0; padding: 0;
+    color: #f6f9fc; font: inherit; font-size: 17px; font-weight: 600; letter-spacing: 0.2px;
+  }
+  #deepInput:focus { outline: none; }
+  #deepInput::placeholder { color: rgba(226, 234, 242, 0.55); font-weight: 500; }
+  #deepInput::-webkit-search-cancel-button { display: none; }
+  .mode-pill {
+    flex: none; height: 38px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid rgba(242, 248, 254, 0.5); color: #f3f8fc; font: inherit; font-size: 13.5px; font-weight: 650;
+    background: linear-gradient(180deg, rgba(214, 224, 234, 0.42) 0%, rgba(110, 120, 130, 0.3) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 3px 10px rgba(0, 0, 0, 0.35);
+  }
+  .mode-pill svg { width: 12px; height: 12px; opacity: 0.85; }
+  .mode-pill:active { transform: scale(0.96); }
+
+  .bubble-modes {
+    position: absolute; inset-inline-end: 6px; top: 112px; z-index: 9;
+    display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 22px;
+    background: linear-gradient(180deg, rgba(84, 92, 100, 0.9) 0%, rgba(34, 38, 42, 0.94) 100%);
+    border: 1px solid rgba(238, 244, 250, 0.32);
+    box-shadow: 0 18px 36px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  }
+  .bubble-modes[hidden] { display: none; }
+  .mode-option {
+    height: 36px; padding: 0 18px; border-radius: 999px; cursor: pointer; font: inherit;
+    font-size: 13px; font-weight: 600; color: #eaf1f8; background: transparent; border: 1px solid transparent;
+  }
+  .mode-option[aria-selected="true"] { background: rgba(226, 236, 246, 0.18); border-color: rgba(240, 246, 252, 0.45); }
+
+  .bubble-status {
+    max-width: 86vw; padding: 6px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 500;
+    color: rgba(238, 245, 251, 0.82); background: rgba(26, 30, 34, 0.5);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .bubble-status[hidden] { display: none; }
+
+  .bubble-field {
+    position: absolute; inset: 0; z-index: 3; overflow: hidden; touch-action: none;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .bubble-empty {
+    position: absolute; left: 50%; top: 54%; transform: translate(-50%, -50%);
+    width: min(78vw, 340px); margin: 0; text-align: center; z-index: 2; pointer-events: none;
+    color: rgba(230, 238, 246, 0.62); font-size: 14px; line-height: 1.55;
+  }
+  .bubble-empty[hidden] { display: none; }
+
+  .bubble {
+    position: absolute; left: 0; top: 0; border-radius: 50%; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: calc(var(--r, 60px) * 0.045);
+    padding: calc(var(--r, 60px) * 0.13);
+    text-align: center; color: #f7fafd; cursor: pointer;
+    will-change: transform; transform: translate3d(0, 0, 0);
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+    background:
+      radial-gradient(circle at 33% 24%, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.3) 9%, rgba(255, 255, 255, 0) 31%),
+      radial-gradient(circle at 70% 80%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 36%),
+      radial-gradient(circle at 50% 46%, rgba(198, 212, 226, 0.18) 0%, rgba(56, 64, 72, 0.44) 58%, rgba(12, 15, 18, 0.66) 100%);
+    border: 1px solid rgba(240, 246, 252, 0.5);
+    -webkit-backdrop-filter: blur(7px) saturate(1.25); backdrop-filter: blur(7px) saturate(1.25);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+      inset 0 -14px 30px rgba(0, 0, 0, 0.52),
+      inset 0 14px 28px rgba(255, 255, 255, 0.12),
+      0 14px 34px rgba(0, 0, 0, 0.55),
+      0 0 0 1px rgba(0, 0, 0, 0.34);
+  }
+  .bubble::before {
+    content: ''; position: absolute; inset: 4%; border-radius: 50%; pointer-events: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: inset 0 0 18px rgba(255, 255, 255, 0.06);
+  }
+  .bubble::after {
+    content: ''; position: absolute; left: 16%; top: 9%; width: 36%; height: 22%; border-radius: 50%;
+    pointer-events: none; transform: rotate(-18deg); filter: blur(1px);
+    background: radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0) 70%);
+  }
+  .bubble.is-top {
+    border-color: rgba(255, 255, 255, 0.72);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+      inset 0 -14px 30px rgba(0, 0, 0, 0.48),
+      inset 0 16px 30px rgba(255, 255, 255, 0.16),
+      0 16px 38px rgba(0, 0, 0, 0.55),
+      0 0 34px rgba(222, 234, 246, 0.34),
+      0 0 62px rgba(190, 208, 226, 0.16);
+  }
+  .bubble.is-selected { z-index: 40 !important; border-color: rgba(255, 255, 255, 0.9); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55), 0 0 44px rgba(226, 238, 248, 0.45), 0 18px 40px rgba(0, 0, 0, 0.6), inset 0 -14px 30px rgba(0, 0, 0, 0.45); }
+  .bubble-title {
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    max-width: 100%; font-size: clamp(9.5px, calc(var(--r, 60px) * 0.152), 28px); font-weight: 650; line-height: 1.14;
+    letter-spacing: 0.1px; word-break: break-word; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  }
+  .bubble-meta {
+    max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: clamp(7.5px, calc(var(--r, 60px) * 0.098), 15px); font-weight: 500; color: rgba(232, 241, 248, 0.78);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  }
+  .bubble-why {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    max-width: 100%; font-size: clamp(7px, calc(var(--r, 60px) * 0.086), 13px); line-height: 1.2;
+    color: rgba(222, 232, 242, 0.62); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+  .bubble.is-tiny .bubble-why, .bubble.is-tiny .bubble-meta { display: none; }
+  .bubble.is-tiny .bubble-title { -webkit-line-clamp: 2; }
+  .bubble.is-small .bubble-why { -webkit-line-clamp: 1; }
+  .bubble.is-tiny { padding: calc(var(--r, 60px) * 0.2); }
+  .bubble.is-selected .bubble-why { display: -webkit-box; -webkit-line-clamp: 4; }
+  .bubble-dl {
+    flex: none; margin-top: calc(var(--r, 60px) * 0.04);
+    width: calc(var(--r, 60px) * 0.46); height: calc(var(--r, 60px) * 0.46);
+    min-width: 26px; min-height: 26px; border-radius: 50%; padding: 0;
+    display: grid; place-items: center; border: 0; cursor: pointer;
+    background: radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 70%);
+    color: #f2f8fd; -webkit-tap-highlight-color: transparent;
+  }
+  .bubble-dl svg { width: 66%; height: 66%; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55)); }
+  .bubble-dl:active { transform: scale(0.9); }
+  .bubble-dl[disabled] { opacity: 0.45; cursor: progress; }
+
+  .bubble-mote {
+    position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none; z-index: 1;
+    will-change: transform; transform: translate3d(0, 0, 0);
+    background: radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.08) 42%, rgba(255, 255, 255, 0) 72%);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    box-shadow: inset 0 -6px 12px rgba(0, 0, 0, 0.32);
+    opacity: 0.75;
+  }
+  body.reduce-motion .bubble,
+  body.reduce-motion .bubble-mote { box-shadow: inset 0 -12px 24px rgba(0, 0, 0, 0.45), 0 10px 24px rgba(0, 0, 0, 0.5); }
+</style>
 </head>
 <body>
 <canvas id="void" aria-hidden="true"></canvas>
@@ -1836,45 +2025,19 @@
     </section>
 
     <!-- ---------------------------------------------------------- Search -->
-    <section class="view" data-view="search" hidden aria-label="Search">
-      <form class="search-frame glass enter" id="searchForm" style="--from: translate3d(0,-28px,0) scale(.97); --d: 0ms">
-        <div class="frame">
-          <input id="searchInput" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="searchPlaceholder" />
-        </div>
-      </form>
-      <div class="panel-cut" style="margin-top:16px">
-      <div class="panel panel--plain glass enter" style="--from: translate3d(0,18px,0); --d: 70ms">
-        <span class="panel-bg" aria-hidden="true"></span>
-        <div class="panel-body">
-          <div class="rows" id="searchRows"></div>
-          <p class="empty" id="searchEmpty" data-i18n="emptySearch"></p>
-        </div>
+    <section class="view view-bubbles" data-view="search" hidden aria-label="Search">
+      <div class="brushed-sheen" aria-hidden="true"></div>
+      <div class="bubble-bar-wrap">
+        <form class="bubble-search" id="deepForm" role="search">
+          <button class="bubble-ico" id="deepBtn" type="submit" aria-label="Search"></button>
+          <input id="deepInput" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" dir="auto" data-i18n-placeholder="bubblePlaceholder" />
+          <button class="mode-pill" id="deepDepthBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="deepModes"></button>
+        </form>
+        <p class="bubble-status" id="deepStatus" hidden></p>
       </div>
-      </div>
-
-      <div class="panel-cut" style="margin-top:16px">
-      <div class="panel panel--plain glass enter" style="--from: translate3d(0,18px,0); --d: 120ms">
-        <span class="panel-bg" aria-hidden="true"></span>
-        <header class="panel-head">
-          <h2 data-i18n="deepTitle"></h2>
-          <span class="group-count" id="deepCount">0</span>
-        </header>
-        <div class="panel-body">
-          <form class="deep-form" id="deepForm">
-            <input id="deepInput" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="deepPlaceholder" />
-            <select id="deepDepth" class="deep-depth" data-i18n-aria="deepDepthLabel">
-              <option value="1" data-i18n="deepQuick"></option>
-              <option value="2" selected data-i18n="deepDeep"></option>
-              <option value="3" data-i18n="deepDeeper"></option>
-            </select>
-            <button type="submit" class="deep-go" id="deepBtn" data-i18n="deepGo"></button>
-          </form>
-          <p class="deep-status" id="deepStatus" hidden></p>
-          <div class="rows" id="deepRows"></div>
-          <p class="empty" id="deepEmpty" data-i18n="deepEmpty"></p>
-        </div>
-      </div>
-      </div>
+      <div class="bubble-modes" id="deepModes" role="listbox" hidden></div>
+      <div class="bubble-field" id="deepRows" role="list"></div>
+      <p class="bubble-empty" id="deepEmpty" data-i18n="deepEmpty"></p>
     </section>
 
     <!-- ----------------------------------------------------------- Files -->
@@ -2041,6 +2204,7 @@ const STRINGS = {
     bandwidth: 'Bandwidth share', shareAuto: 'Auto',
     speedMode: 'Speed', speedAuto: 'Auto (AI)', connections: 'connections',
     deepTitle: 'Deep search', deepPlaceholder: 'Describe the file you want (name, subject, kind)', deepGo: 'Research',
+    bubblePlaceholder: 'Search files…',
     deepDepthLabel: 'How deep to search', deepQuick: 'Quick', deepDeep: 'Deep', deepDeeper: 'Deeper',
     deepEmpty: 'Write what you want to find — the research looks through the file hosts for the best matching files.',
     deepSearching: 'Researching the file hosts…', deepWorking: 'Searching the file hosts for real files — this usually takes 20 to 60 seconds.', deepNoResults: 'Nothing downloadable found for that request.',
@@ -2107,6 +2271,7 @@ const STRINGS = {
     bandwidth: 'سهم پهنای باند', shareAuto: 'خودکار',
     speedMode: 'سرعت', speedAuto: 'خودکار (AI)', connections: 'اتصال',
     deepTitle: 'جستجوی عمیق', deepPlaceholder: 'بنویس چه فایلی می‌خواهی (نام، موضوع، نوع)', deepGo: 'جستجو کن',
+    bubblePlaceholder: 'جستجوی فایل…',
     deepDepthLabel: 'عمق جستجو', deepQuick: 'سریع', deepDeep: 'عمیق', deepDeeper: 'بسیار عمیق',
     deepEmpty: 'بنویس دنبال چه هستی — جستجو میان هاست‌های فایل می‌گردد و بهترین فایل‌های منطبق را پیدا می‌کند.',
     deepSearching: 'دارد هاست‌های فایل را می‌کاود…', deepWorking: 'دارد میان هاست‌های فایل دنبال فایل‌های واقعی می‌گردد — معمولاً ۲۰ تا ۶۰ ثانیه طول می‌کشد.', deepNoResults: 'چیزی برای دانلود پیدا نشد.',
@@ -2476,6 +2641,9 @@ function applyLanguage() {
   for (const el of $$('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
   $('#addBtn').innerHTML = ICON.plus + '<span>' + t('addDownload') + '</span>' + '<span style="display:inline-flex" class="btn-arrow">' + ICON.arrow + '</span>';
   $('#pasteBtn').innerHTML = ICON.paste;
+  const bubbleIcon = $('#deepBtn');
+  if (bubbleIcon) bubbleIcon.innerHTML = ICON.search;
+  syncDepthUI();
   const dockIcons = { home: ICON.home, search: ICON.search, files: ICON.files, settings: ICON.settings };
   for (const btn of $$('.dock-btn')) {
     const key = btn.dataset.nav;
@@ -3778,64 +3946,412 @@ function cancelJob(job) {
 }
 
 /* ----------------------------------------------------------- deep search */
-// The resolver researches the file hosts for the words the visitor writes
-// (its /research endpoint runs the deep-research loop over Archive.org and the
-// web), and every file it brings back can be downloaded in one tap.
+// The resolver researches the file hosts for the words the visitor writes (its
+// /research endpoint runs the deep-research loop over Archive.org, fmhy.net
+// and the web), and every file it brings back becomes a glass bubble that can
+// be dragged, tapped or downloaded in one go.
 const deepState = { results: [], busy: false, asked: '' };
+const DEPTH_MODES = [
+  { value: '1', key: 'deepQuick' },
+  { value: '2', key: 'deepDeep' },
+  { value: '3', key: 'deepDeeper' },
+];
+let deepDepthValue = '2';
+const depthMode = () => DEPTH_MODES.find((mode) => mode.value === deepDepthValue) || DEPTH_MODES[1];
+
+// The pill on the right of the search bar says how deep the research goes and
+// opens a small choice list; nothing else sits beside the query field.
+function syncDepthUI() {
+  const pill = $('#deepDepthBtn');
+  const menu = $('#deepModes');
+  const mode = depthMode();
+  if (pill) {
+    pill.innerHTML =
+      '<span>' + t(mode.key) + '</span>' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10l4 4 4-4"/></svg>';
+    pill.setAttribute('aria-label', t('deepDepthLabel') + ': ' + t(mode.key));
+    pill.dataset.depth = mode.value;
+  }
+  if (menu) {
+    menu.replaceChildren();
+    for (const option of DEPTH_MODES) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'mode-option';
+      button.setAttribute('role', 'option');
+      button.setAttribute('aria-selected', String(option.value === deepDepthValue));
+      button.dataset.depth = option.value;
+      button.textContent = t(option.key);
+      button.addEventListener('click', () => {
+        deepDepthValue = option.value;
+        syncDepthUI();
+        menu.hidden = true;
+        if (pill) pill.setAttribute('aria-expanded', 'false');
+      });
+      menu.append(button);
+    }
+  }
+}
+
+/* ------------------------------------------------------------ bubble field */
+// Bubbles are DOM elements moved only by their own transform (a GPU layer):
+// the solver runs every frame without touching layout or React. A file's size
+// sets its bubble's radius (a heavier file is a bigger bubble), the text scales
+// with that radius, and a light drift/repulsion step keeps the cluster apart
+// and inside the screen. Tapping a bubble previews it; its glyph downloads.
+const bubbleSim = { nodes: [], w: 0, h: 0, top: 0, raf: 0, last: 0, running: false };
+let bubbleDrag = null;
+let bubbleFit = { w: 0, h: 0 };
+
+function bubbleMetrics() {
+  const field = $('#deepRows');
+  const bar = document.querySelector('.bubble-bar-wrap');
+  if (!field) return null;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const barBottom = bar ? bar.getBoundingClientRect().bottom : 92;
+  const bottomPad = parseFloat(getComputedStyle(field).paddingBottom) || 0;
+  const top = Math.max(barBottom + 18, 104);
+  const bottom = h - bottomPad - 10;
+  return { w, h, top, bottom, avail: Math.max(120, bottom - top) };
+}
+
+function bubbleScaleAt(now, born) {
+  const p = clamp((now - born) / 420, 0, 1);
+  if (p >= 1) return 1;
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return Math.max(0.001, 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2));
+}
 
 function renderDeep() {
-  const list = $('#deepRows');
+  const field = $('#deepRows');
   const empty = $('#deepEmpty');
-  const count = $('#deepCount');
-  if (!list || !empty) return;
-  list.replaceChildren();
-  const results = deepState.results;
-  if (count) count.textContent = deepState.busy && !results.length ? '…' : num(results.length);
+  if (!field || !empty) return;
+  stopBubbleSim();
+  field.replaceChildren();
+  bubbleSim.nodes = [];
+  bubbleDrag = null;
+  const results = deepState.results.slice(0, 12);
   if (!results.length) {
     empty.hidden = false;
     empty.textContent = deepState.busy ? t('deepWorking') : deepState.asked ? t('deepNoResults') : t('deepEmpty');
     return;
   }
   empty.hidden = true;
-  for (const result of results.slice(0, 12)) {
+  const items = results.map((result, index) => {
     const el = document.createElement('article');
-    el.className = 'row-card glass enter';
-    el.dataset.state = 'done';
-    el.style.setProperty('--from', 'translate3d(0,18px,0) scale(.97)');
-    el.style.setProperty('--d', '0ms');
-    el.innerHTML = ''
-      + '<div class="row-top">'
-      + '  <div class="row-id"><span class="row-name"></span><span class="row-sub"><span class="sub-size"></span><span class="sub-why deep-why"></span></span></div>'
-      + '  <button class="orb-btn action" type="button"></button>'
-      + '</div>';
-    el.querySelector('.row-name').textContent = result.name || result.title || result.direct;
-    el.querySelector('.sub-size').textContent = [result.size > 0 ? fmtBytes(result.size) : '', result.host || '']
-      .filter(Boolean)
-      .join(' · ');
-    el.querySelector('.sub-why').textContent = result.reason || '';
-    const button = el.querySelector('.action');
-    button.innerHTML = ICON.download;
-    button.setAttribute('aria-label', t('deepDownload'));
-    button.addEventListener('click', () => downloadResearch(result));
-    list.append(el);
+    el.className = 'bubble' + (index < 3 ? ' is-top' : '');
+    el.tabIndex = 0;
+    el.setAttribute('role', 'listitem');
+    el.dataset.index = String(index);
+    const title = document.createElement('span');
+    title.className = 'bubble-title';
+    title.dir = 'auto';
+    title.textContent = result.name || result.title || result.direct || '';
+    const meta = document.createElement('span');
+    meta.className = 'bubble-meta';
+    meta.dir = 'ltr';
+    meta.textContent = [result.size > 0 ? fmtBytes(result.size) : '', result.host || ''].filter(Boolean).join(' · ');
+    const why = document.createElement('span');
+    why.className = 'bubble-why';
+    why.dir = 'auto';
+    why.textContent = result.reason || '';
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.className = 'bubble-dl';
+    download.innerHTML = ICON.download;
+    download.setAttribute('aria-label', t('deepDownload') + ' — ' + (result.name || result.title || ''));
+    download.addEventListener('pointerdown', (event) => event.stopPropagation());
+    download.addEventListener('click', (event) => {
+      event.stopPropagation();
+      downloadResearch(result, download);
+    });
+    el.append(title, meta, why, download);
+    el.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        tapBubble(bubbleSim.nodes.find((node) => node.el === el));
+      }
+    });
+    field.append(el);
+    return { el, size: Number(result.size) || 0 };
+  });
+  layoutBubbles(items);
+}
+
+// Places the bubbles: radius from the file's size, positions on a golden-angle
+// spiral around the middle, then a few settle passes so nothing starts stacked.
+function layoutBubbles(items) {
+  const field = $('#deepRows');
+  const metrics = bubbleMetrics();
+  if (!field || !metrics) return;
+  const { w, h, top, bottom, avail } = metrics;
+  const usable = w * avail;
+  const minDim = Math.min(w, avail);
+  const rMin = Math.max(30, minDim * 0.072);
+  const rMax = Math.max(rMin + 12, minDim * 0.34);
+  const raw = items.map((item, index) => {
+    let weight;
+    if (item.size > 0) weight = clamp((Math.log2(item.size) - 10) / 22, 0, 1);
+    else weight = clamp(1 - index / Math.max(1, items.length), 0.12, 0.9);
+    return rMin + (rMax - rMin) * Math.pow(weight, 0.85);
+  });
+  const rawArea = raw.reduce((sum, r) => sum + Math.PI * r * r, 0);
+  const fit = rawArea > 0 ? Math.min(1.55, Math.sqrt((usable * 0.6) / rawArea)) : 1;
+  const radii = raw.map((r) => clamp(r * fit, 24, minDim * 0.42));
+
+  bubbleSim.w = w;
+  bubbleSim.h = bottom;
+  bubbleSim.top = top;
+  const cx = w / 2;
+  const cy = top + avail / 2;
+  const gold = Math.PI * (3 - Math.sqrt(5));
+  const nodes = [];
+  const start = performance.now();
+  items.forEach((item, index) => {
+    const el = item.el;
+    const r = radii[index];
+    el.style.width = r * 2 + 'px';
+    el.style.height = r * 2 + 'px';
+    el.style.setProperty('--r', r + 'px');
+    el.classList.remove('is-tiny', 'is-small');
+    if (r < 56) el.classList.add('is-tiny');
+    else if (r < 76) el.classList.add('is-small');
+    const angle = gold * index - Math.PI / 2;
+    const dist = Math.sqrt(index + 0.7) * minDim * 0.17;
+    const x = clamp(cx + Math.cos(angle) * dist, r + 8, w - r - 8);
+    const y = clamp(cy + Math.sin(angle) * dist, top + r + 8, bottom - r - 8);
+    el.style.zIndex = String(4 + Math.round(r / 26));
+    const node = {
+      el, r, x, y,
+      vx: (Math.random() - 0.5) * 10, vy: (Math.random() - 0.5) * 10,
+      phase: Math.random() * Math.PI * 2,
+      born: start + index * 55,
+    };
+    attachBubblePointer(node);
+    nodes.push(node);
+  });
+  const motes = Math.min(10, 4 + Math.round(items.length / 2));
+  for (let m = 0; m < motes; m += 1) {
+    const el = document.createElement('span');
+    el.className = 'bubble-mote';
+    el.setAttribute('aria-hidden', 'true');
+    const r = 5 + Math.random() * 11;
+    el.style.width = r * 2 + 'px';
+    el.style.height = r * 2 + 'px';
+    field.append(el);
+    nodes.push({
+      el, r, x: Math.random() * w, y: top + Math.random() * avail,
+      vx: (Math.random() - 0.5) * 14, vy: (Math.random() - 0.5) * 14,
+      phase: Math.random() * 6, born: start + 260 + m * 40, mote: true,
+    });
+  }
+  bubbleSim.nodes = nodes;
+  for (let i = 0; i < 90; i += 1) solveBubbles(1 / 60, 0, true);
+  paintBubbles(performance.now());
+  bubbleFit = { w, h };
+  startBubbleSim();
+}
+
+function solveBubbles(dt, now, settle) {
+  const nodes = bubbleSim.nodes;
+  const w = bubbleSim.w;
+  const bottom = bubbleSim.h;
+  const top = bubbleSim.top;
+  const pad = 6;
+  for (const n of nodes) {
+    if (!settle && !n.drag) {
+      const mood = n.mote ? 1.7 : 1;
+      n.vx += Math.sin(now * 0.00023 + n.phase) * 7 * mood * dt;
+      n.vy += Math.cos(now * 0.00029 + n.phase * 1.7) * 6 * mood * dt;
+    }
+    const damp = settle ? 0.8 : Math.max(0.9, 1 - dt * 0.32);
+    n.vx *= damp;
+    n.vy *= damp;
+    if (!n.drag) {
+      n.x += n.vx * dt;
+      n.y += n.vy * dt;
+    }
+  }
+  for (let i = 0; i < nodes.length; i += 1) {
+    const a = nodes[i];
+    for (let j = i + 1; j < nodes.length; j += 1) {
+      const b = nodes[j];
+      let dx = b.x - a.x;
+      let dy = b.y - a.y;
+      let dist = Math.hypot(dx, dy);
+      const want = a.r + b.r + 7;
+      if (dist >= want) continue;
+      if (dist < 0.001) { dx = 0.01; dy = 0.01; dist = 0.014; }
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const overlap = want - dist;
+      const wa = a.mote ? 0.22 : 1;
+      const wb = b.mote ? 0.22 : 1;
+      const total = wa + wb;
+      const share = settle ? 0.55 : 0.1;
+      if (!a.drag) {
+        a.x -= nx * overlap * share * (wa / total) * 2;
+        a.y -= ny * overlap * share * (wa / total) * 2;
+        a.vx -= nx * overlap * 0.6 * dt * (wa / total);
+        a.vy -= ny * overlap * 0.6 * dt * (wa / total);
+      }
+      if (!b.drag) {
+        b.x += nx * overlap * share * (wb / total) * 2;
+        b.y += ny * overlap * share * (wb / total) * 2;
+        b.vx += nx * overlap * 0.6 * dt * (wb / total);
+        b.vy += ny * overlap * 0.6 * dt * (wb / total);
+      }
+    }
+  }
+  for (const n of nodes) {
+    if (n.drag) continue;
+    const minX = n.r + pad;
+    const maxX = w - n.r - pad;
+    const minY = top + n.r + pad;
+    const maxY = Math.max(minY, bottom - n.r - pad);
+    if (n.x < minX) { n.x = minX; if (n.vx < 0) n.vx *= -0.5; }
+    if (n.x > maxX) { n.x = maxX; if (n.vx > 0) n.vx *= -0.5; }
+    if (n.y < minY) { n.y = minY; if (n.vy < 0) n.vy *= -0.5; }
+    if (n.y > maxY) { n.y = maxY; if (n.vy > 0) n.vy *= -0.5; }
   }
 }
 
-async function downloadResearch(result) {
+function paintBubbles(now) {
+  const calm = settings.reduceMotion;
+  for (const n of bubbleSim.nodes) {
+    let scale = 1;
+    if (!calm) scale = bubbleScaleAt(now, n.born || 0);
+    if (!n.mote && n.el.classList.contains('is-selected')) scale *= 1.08;
+    n.el.style.transform =
+      'translate3d(' + (n.x - n.r).toFixed(2) + 'px,' + (n.y - n.r).toFixed(2) + 'px,0) scale(' + scale.toFixed(3) + ')';
+    n.el.style.opacity = n.mote ? '0.78' : '1';
+  }
+}
+
+function bubbleFrame(now) {
+  const sim = bubbleSim;
+  sim.raf = 0;
+  if (!sim.running) return;
+  const dt = Math.min(0.05, Math.max(0.008, (now - (sim.last || now)) / 1000));
+  sim.last = now;
+  if (!settings.reduceMotion) solveBubbles(dt, now, false);
+  paintBubbles(now);
+  if (document.hidden || state.view !== 'search') {
+    sim.running = false;
+    return;
+  }
+  sim.raf = requestAnimationFrame(bubbleFrame);
+}
+
+function startBubbleSim() {
+  const sim = bubbleSim;
+  if (!sim.nodes.length) return;
+  if (settings.reduceMotion) {
+    paintBubbles(performance.now());
+    return;
+  }
+  if (sim.running) return;
+  sim.running = true;
+  sim.last = performance.now();
+  sim.raf = requestAnimationFrame(bubbleFrame);
+}
+
+function stopBubbleSim() {
+  bubbleSim.running = false;
+  if (bubbleSim.raf) cancelAnimationFrame(bubbleSim.raf);
+  bubbleSim.raf = 0;
+}
+
+function tapBubble(node) {
+  if (!node || node.mote) return;
+  const wasSelected = node.el.classList.contains('is-selected');
+  for (const other of bubbleSim.nodes) {
+    if (!other.mote) other.el.classList.remove('is-selected');
+  }
+  if (!wasSelected) node.el.classList.add('is-selected');
+  if (!bubbleSim.running) paintBubbles(performance.now());
+}
+
+function attachBubblePointer(node) {
+  const el = node.el;
+  el.addEventListener('pointerdown', (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    node.drag = true;
+    node.vx = 0;
+    node.vy = 0;
+    bubbleDrag = {
+      node,
+      id: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      lastT: performance.now(),
+      offX: event.clientX - node.x,
+      offY: event.clientY - node.y,
+      moved: false,
+    };
+    try { el.setPointerCapture(event.pointerId); } catch {}
+  });
+  el.addEventListener('pointermove', (event) => {
+    if (!bubbleDrag || bubbleDrag.node !== node || event.pointerId !== bubbleDrag.id) return;
+    const drag = bubbleDrag;
+    const now = performance.now();
+    const dt = Math.max(0.008, (now - drag.lastT) / 1000);
+    const dx = event.clientX - drag.lastX;
+    const dy = event.clientY - drag.lastY;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    drag.lastT = now;
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 7) drag.moved = true;
+    if (!drag.moved) return;
+    node.x = clamp(event.clientX - drag.offX, node.r, bubbleSim.w - node.r);
+    node.y = clamp(event.clientY - drag.offY, bubbleSim.top + node.r, bubbleSim.h - node.r);
+    node.vx = clamp(dx / dt, -1400, 1400);
+    node.vy = clamp(dy / dt, -1400, 1400);
+    if (!bubbleSim.running) paintBubbles(now);
+  });
+  const finish = (event) => {
+    if (!bubbleDrag || bubbleDrag.node !== node || (event.pointerId !== undefined && event.pointerId !== bubbleDrag.id)) return;
+    const drag = bubbleDrag;
+    bubbleDrag = null;
+    node.drag = false;
+    if (!drag.moved) {
+      node.vx = 0;
+      node.vy = 0;
+      tapBubble(node);
+    }
+    try { el.releasePointerCapture(event.pointerId); } catch {}
+  };
+  el.addEventListener('pointerup', finish);
+  el.addEventListener('pointercancel', finish);
+}
+
+async function downloadResearch(result, button) {
   const direct = result.direct || result.url;
   if (!direct) return;
+  if (button) button.disabled = true;
   // Straight from the host when it lets the page read it, through our own
   // proxy when it does not.
-  const link = (await directReadable(direct)) ? direct : './api/media?url=' + encodeURIComponent(direct);
-  startDownload(link, result.name || '');
+  try {
+    const link = (await directReadable(direct)) ? direct : './api/media?url=' + encodeURIComponent(direct);
+    startDownload(link, result.name || '');
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 async function runDeepResearch() {
   const input = $('#deepInput');
   const button = $('#deepBtn');
   const status = $('#deepStatus');
+  const menu = $('#deepModes');
   const query = input ? input.value.trim() : '';
   if (!query || deepState.busy) return;
+  if (input && input.blur) input.blur();
+  if (menu) menu.hidden = true;
   deepState.busy = true;
   deepState.asked = query;
   deepState.results = [];
@@ -3850,9 +4366,8 @@ async function runDeepResearch() {
   const ticker = setInterval(paintStatus, 1000);
   renderDeep();
   try {
-    const depth = $('#deepDepth') ? $('#deepDepth').value : '2';
     const response = await fetch(
-      './api/research?q=' + encodeURIComponent(query) + '&depth=' + encodeURIComponent(depth) + '&breadth=3&_=' + Date.now(),
+      './api/research?q=' + encodeURIComponent(query) + '&depth=' + encodeURIComponent(deepDepthValue) + '&breadth=3&_=' + Date.now(),
       { cache: 'no-store', signal: AbortSignal.timeout(150000) },
     );
     const payload = await response.json().catch(() => null);
@@ -4184,7 +4699,11 @@ function wake() {
 for (const eventName of ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'scroll', 'focusin']) {
   window.addEventListener(eventName, wake, { passive: true });
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  wake();
+  if (state.view === 'search') startBubbleSim();
+});
 
 function tickDownloads(now, dt) {
   let totalSpeed = 0;
@@ -4382,6 +4901,9 @@ function switchView(view) {
   if (state.view === view) return;
   state.view = view;
   wake();
+  const bubbles = view === 'search';
+  document.body.classList.toggle('bubble-mode', bubbles);
+  if (!bubbles) stopBubbleSim();
   for (const section of $$('.view')) section.hidden = section.dataset.view !== view;
   for (const btn of $$('.dock-btn')) {
     const active = btn.dataset.nav === view;
@@ -4396,7 +4918,13 @@ function switchView(view) {
       el.style.animation = '';
     }
   }
-  if (view === 'search') setTimeout(() => $('#searchInput').focus(), 60);
+  if (bubbles) {
+    requestAnimationFrame(() => startBubbleSim());
+    setTimeout(() => {
+      const input = $('#deepInput');
+      if (input && !input.value) input.focus();
+    }, 60);
+  }
   if (view === 'files' || view === 'settings') renderFileLists();
   if (view === 'settings') renderSettings();
   requestAnimationFrame(syncPanelTabs);
@@ -4493,12 +5021,6 @@ $('#pasteBtn').addEventListener('click', async () => {
   }
 });
 
-$('#searchInput').addEventListener('input', (event) => {
-  state.query = event.target.value || '';
-  renderSearch();
-});
-$('#searchForm').addEventListener('submit', (event) => event.preventDefault());
-
 const deepForm = $('#deepForm');
 if (deepForm) {
   deepForm.addEventListener('submit', (event) => {
@@ -4506,6 +5028,47 @@ if (deepForm) {
     runDeepResearch();
   });
 }
+const depthPill = $('#deepDepthBtn');
+const depthMenu = $('#deepModes');
+if (depthPill && depthMenu) {
+  depthPill.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const open = depthMenu.hidden;
+    depthMenu.hidden = !open;
+    depthPill.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (depthMenu.hidden) return;
+    if (depthMenu.contains(event.target) || depthPill.contains(event.target)) return;
+    depthMenu.hidden = true;
+    depthPill.setAttribute('aria-expanded', 'false');
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !depthMenu.hidden) {
+      depthMenu.hidden = true;
+      depthPill.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+const bubbleField = $('#deepRows');
+if (bubbleField) {
+  bubbleField.addEventListener('pointerdown', (event) => {
+    if (event.target === bubbleField) {
+      for (const node of bubbleSim.nodes) if (!node.mote) node.el.classList.remove('is-selected');
+    }
+  });
+}
+let bubbleResizeTimer = 0;
+const relayoutBubbles = () => {
+  if (state.view !== 'search' || !deepState.results.length) return;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (Math.abs(w - bubbleFit.w) < 2 && Math.abs(h - bubbleFit.h) < 140) return;
+  clearTimeout(bubbleResizeTimer);
+  bubbleResizeTimer = setTimeout(() => renderDeep(), 140);
+};
+window.addEventListener('resize', relayoutBubbles);
+window.addEventListener('orientationchange', relayoutBubbles);
 
 for (const btn of $$('.dock-btn')) btn.addEventListener('click', () => switchView(btn.dataset.nav));
 
