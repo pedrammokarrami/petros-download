@@ -4091,15 +4091,20 @@ function layoutBubbles(items) {
   const minDim = Math.min(w, avail);
   const rMin = Math.max(30, minDim * 0.072);
   const rMax = Math.max(rMin + 12, minDim * 0.34);
-  const raw = items.map((item, index) => {
-    let weight;
-    if (item.size > 0) weight = clamp((Math.log2(item.size) - 10) / 22, 0, 1);
-    else weight = clamp(1 - index / Math.max(1, items.length), 0.12, 0.9);
-    return rMin + (rMax - rMin) * Math.pow(weight, 0.85);
+  const raw = items.map((item) => item);
+  const maxBytes = Math.max(1, ...raw.map((item) => item.size).filter((size) => size > 0));
+  const known = raw.some((item) => item.size > 0);
+  const weights = raw.map((item, index) => {
+    // Cube root of the byte count: twice the file is visibly a bigger bubble,
+    // a 1 MB file next to a 1 GB one is a small mote of a bubble.
+    if (known && item.size > 0) return clamp(Math.cbrt(item.size) / Math.cbrt(maxBytes), 0.16, 1);
+    if (known) return 0.16;
+    return clamp(1 - index / Math.max(1, raw.length), 0.12, 0.9);
   });
-  const rawArea = raw.reduce((sum, r) => sum + Math.PI * r * r, 0);
+  const rawR = weights.map((weight) => rMin + (rMax - rMin) * weight);
+  const rawArea = rawR.reduce((sum, r) => sum + Math.PI * r * r, 0);
   const fit = rawArea > 0 ? Math.min(1.55, Math.sqrt((usable * 0.6) / rawArea)) : 1;
-  const radii = raw.map((r) => clamp(r * fit, 24, minDim * 0.42));
+  const radii = rawR.map((r) => clamp(r * fit, 24, minDim * 0.42));
 
   bubbleSim.w = w;
   bubbleSim.h = bottom;
@@ -4163,8 +4168,8 @@ function solveBubbles(dt, now, settle) {
   for (const n of nodes) {
     if (!settle && !n.drag) {
       const mood = n.mote ? 1.7 : 1;
-      n.vx += Math.sin(now * 0.00023 + n.phase) * 7 * mood * dt;
-      n.vy += Math.cos(now * 0.00029 + n.phase * 1.7) * 6 * mood * dt;
+      n.vx += Math.sin(now * 0.00023 + n.phase) * 4.5 * mood * dt;
+      n.vy += Math.cos(now * 0.00029 + n.phase * 1.7) * 4 * mood * dt;
     }
     const damp = settle ? 0.8 : Math.max(0.9, 1 - dt * 0.32);
     n.vx *= damp;
