@@ -1245,7 +1245,7 @@ function intentQueries(query) {
   const q = String(query || "").trim();
   if (!q) return [];
   const groups = [
-    [/(game|rom|playstation|xbox|nintendo|steam|بازی)/i, ["iso", "pc"]],
+    [/(game|rom|playstation|xbox|nintendo|steam|repack|\bgta\b|\biso\b|ps[1-5]\b|switch|sega|atari|emulator|بازی)/i, ["iso", "pc"]],
     [/(movie|film|video|series|فیلم|سریال)/i, ["mkv", "1080p"]],
     [/(book|ebook|pdf|manual|magazine|کتاب|مجله)/i, ["pdf", "epub"]],
     [/(music|album|song|soundtrack|آهنگ|موسیقی)/i, ["mp3", "flac"]],
@@ -1264,7 +1264,7 @@ function wantedExts(query) {
   const q = String(query || "").toLowerCase();
   const groups = [
     [/(movie|film|video|clip|episode|series|فیلم|سریال|ویدیو|انیمیشن)/, ["mp4", "mkv", "avi", "mov", "webm"]],
-    [/(game|rom|playstation|xbox|nintendo|بازی)/, ["iso", "zip", "rar", "7z", "bin", "chd"]],
+    [/(game|rom|playstation|xbox|nintendo|steam|repack|\bgta\b|\biso\b|ps[1-5]\b|switch|sega|atari|emulator|بازی)/i, ["iso", "zip", "rar", "7z", "bin", "chd"]],
     [/(book|ebook|pdf|manual|magazine|کتاب|مجله|راهنما)/, ["pdf", "epub", "mobi", "cbz", "cbr"]],
     [/(music|song|album|soundtrack|آهنگ|موسیقی|آلبوم)/, ["mp3", "flac", "wav", "ogg", "m4a"]],
     [/(app|software|program|installer|apk|برنامه|نرم.?افزار)/, ["apk", "exe", "msi", "dmg", "deb", "rpm", "zip"]],
@@ -1971,6 +1971,9 @@ async function deepResearch(query, options = {}) {
   };
 
   let queries = await planResearchQueries(query, breadth, learnings);
+  // The planner's own words say what kind of file is wanted when the visitor's
+  // two words do not ("GTA vi" planned "GTA VI game files").
+  for (const ext of wantedExts(queries.join(" "))) exts.add(ext);
   // The visitor's own words always run as written, beside the planner's queries.
   const core = String(query).trim();
   if (core && !queries.some((item) => item.toLowerCase() === core.toLowerCase())) {
@@ -1991,13 +1994,15 @@ async function deepResearch(query, options = {}) {
         expanded.push(item);
         for (const variant of intentQueries(item)) expanded.push(variant);
       }
-      plan = [...new Set(expanded)]
-        .concat(
-          fmhySiteQueries(query, 2),
-          fmhyIntentHosts(exts, 3).map((host) => "site:" + host + " " + query),
-          ["site:github.com " + query, "site:sourceforge.net " + query],
-        )
-        .slice(0, 16);
+      plan = [
+        ...new Set(
+          expanded.concat(
+            fmhySiteQueries(query, 2),
+            fmhyIntentHosts(exts, 3).map((host) => "site:" + host + " " + query),
+            ["site:github.com " + query, "site:sourceforge.net " + query],
+          ),
+        ),
+      ].slice(0, 16);
     }
     // A round's queries run a few at a time: the same search in parallel reaches
     // the deadline answers much sooner than one after another.
