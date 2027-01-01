@@ -1210,19 +1210,33 @@ function fmhyIntentHosts(exts, limit) {
   const ranked = [];
   for (const link of index.links) {
     if (!wantPages.test(link.p || "")) continue;
-    const rank = sectionRank(link.s);
-    if (!rank || !link.host) continue;
+    if (!link.host) continue;
+    const titled = String(link.t || "").toLowerCase() + " " + String(link.u || "").toLowerCase();
+    let rank = sectionRank(link.s);
+    if (exts.has("iso")) {
+      if (/repack/.test(titled)) rank = Math.max(rank, 4);
+      else if (/\broms?\b/.test(titled)) rank = Math.max(rank, 2);
+      else if (/\bgames?\b/.test(titled)) rank = Math.max(rank, 3);
+    }
+    if (!rank) continue;
     ranked.push({ host: link.host, rank });
   }
   ranked.sort((a, b) => b.rank - a.rank);
-  for (const item of ranked) {
-    if (seen.has(item.host)) continue;
-    if (/^(github\.com|sourceforge\.net|archive\.org|google\.com|youtube\.com|twitter\.com|x\.com|reddit\.com|discord\.gg|virustotal\.com|tria\.ge)$/i.test(item.host)) continue;
-    seen.add(item.host);
-    out.push(item.host);
-    if (out.length >= limit) return out;
+  const picked = [];
+  const passes = [{ min: 4, max: 2 }, { min: 2, max: 1 }, { min: 1, max: limit }];
+  for (const pass of passes) {
+    let taken = 0;
+    for (const item of ranked) {
+      if (taken >= pass.max || out.length >= limit) break;
+      if (item.rank < pass.min || item.rank >= (pass.min === 2 ? 4 : 99)) continue;
+      if (seen.has(item.host)) continue;
+      if (/^(github\.com|sourceforge\.net|archive\.org|google\.com|youtube\.com|twitter\.com|x\.com|reddit\.com|discord\.gg|virustotal\.com|tria\.ge)$/i.test(item.host)) continue;
+      seen.add(item.host);
+      out.push(item.host);
+      taken += 1;
+    }
   }
-  return out;
+  return out.slice(0, limit);
 }
 
 // The kind of file the words ask for (a film, a game, a book, music, a program
