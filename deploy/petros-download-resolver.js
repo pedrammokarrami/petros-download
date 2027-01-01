@@ -2111,13 +2111,21 @@ http
     }
     if (url.pathname === "/fmhy") {
       const index = fmhyIndex();
-      return send(res, 200, {
+      const probe = String(url.searchParams.get("q") || "").trim();
+      const answer = {
         source: "https://fmhy.net",
         generatedAt: index.generatedAt,
         pages: index.pages,
         links: index.links.length,
         hosts: index.hosts.size,
-      });
+      };
+      if (probe) {
+        const exts = wantedExts(probe);
+        answer.intentHosts = fmhyIntentHosts(exts, 5);
+        answer.sections = [...new Set(index.links.filter((link) => link.h.includes(probe.toLowerCase().split(/\s+/)[0])).map((link) => link.p + " | " + link.s))].slice(0, 12);
+        answer.repackHosts = [...new Set(index.links.filter((link) => /repack/i.test((link.s || "") + " " + (link.t || ""))).map((link) => link.host))].slice(0, 8);
+      }
+      return send(res, 200, answer);
     }
     if (url.pathname === "/web") {
       const query = String(url.searchParams.get("q") || "").trim();
