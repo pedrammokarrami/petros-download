@@ -1745,14 +1745,20 @@
      panels, no dock: the results are 3D orbs whose diameter is the
      file's size, moved by a small force solver (transform only).
      ============================================================ */
+  html.bubble-mode, body.bubble-mode { overflow: hidden; overscroll-behavior: none; }
   body.bubble-mode .topbar,
   body.bubble-mode .app-cta,
   body.bubble-mode #dock { display: none !important; }
   body.bubble-mode #void { opacity: 0; }
   body.bubble-mode main { padding: 0; max-width: none; }
 
+  /* Sized and pinned to the visual viewport by syncBubbleViewport(), so an
+     iPhone keyboard, a pinch zoom or a scrolling browser bar never carries
+     the pill and the bubbles off the visible screen. */
   .view-bubbles {
-    position: fixed; inset: 0; z-index: 4; overflow: hidden; display: block;
+    position: fixed; top: var(--vv-top, 0px); left: var(--vv-left, 0px);
+    width: var(--vv-width, 100%); height: var(--vv-height, 100%);
+    z-index: 4; overflow: hidden; display: block;
     background:
       radial-gradient(120% 70% at 50% -12%, rgba(228, 236, 244, 0.18) 0%, rgba(228, 236, 244, 0) 58%),
       radial-gradient(130% 80% at 50% 112%, rgba(160, 174, 188, 0.2) 0%, rgba(160, 174, 188, 0) 60%),
@@ -4002,18 +4008,44 @@ function syncDepthUI() {
 const bubbleSim = { nodes: [], w: 0, h: 0, top: 0, raf: 0, last: 0, running: false };
 let bubbleDrag = null;
 let bubbleFit = { w: 0, h: 0 };
+let bubbleScroll = 0;
 
 function bubbleMetrics() {
   const field = $('#deepRows');
+  const view = $('.view-bubbles');
   const bar = document.querySelector('.bubble-bar-wrap');
-  if (!field) return null;
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  const barBottom = bar ? bar.getBoundingClientRect().bottom : 92;
+  if (!field || !view) return null;
+  const box = view.getBoundingClientRect();
+  const w = box.width || window.innerWidth;
+  const h = box.height || window.innerHeight;
+  const barBottom = bar ? bar.getBoundingClientRect().bottom - box.top : 92;
   const bottomPad = parseFloat(getComputedStyle(field).paddingBottom) || 0;
   const top = Math.max(barBottom + 18, 104);
   const bottom = h - bottomPad - 10;
   return { w, h, top, bottom, avail: Math.max(120, bottom - top) };
+}
+
+// Keeps the bubble field glued to what the eye can actually see: iOS shrinks
+// the visual viewport when the keyboard opens and offsets it on a pinch zoom.
+function syncBubbleViewport() {
+  if (state.view !== 'search') return;
+  const view = $('.view-bubbles');
+  if (!view) return;
+  const vv = window.visualViewport;
+  const w = vv ? vv.width : window.innerWidth;
+  const h = vv ? vv.height : window.innerHeight;
+  view.style.setProperty('--vv-width', w + 'px');
+  view.style.setProperty('--vv-height', h + 'px');
+  view.style.setProperty('--vv-top', (vv ? Math.max(0, vv.offsetTop) : 0) + 'px');
+  view.style.setProperty('--vv-left', (vv ? Math.max(0, vv.offsetLeft) : 0) + 'px');
+  const metrics = bubbleMetrics();
+  if (metrics && bubbleSim.nodes.length) {
+    bubbleSim.w = metrics.w;
+    bubbleSim.h = metrics.bottom;
+    bubbleSim.top = metrics.top;
+    solveBubbles(1 / 60, 0, true);
+    paintBubbles(performance.now());
+  }
 }
 
 function bubbleScaleAt(now, born) {
@@ -4707,7 +4739,10 @@ for (const eventName of ['pointerdown', 'pointermove', 'keydown', 'touchstart', 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   wake();
-  if (state.view === 'search') startBubbleSim();
+  if (state.view === 'search') {
+    syncBubbleViewport();
+    startBubbleSim();
+  }
 });
 
 function tickDownloads(now, dt) {
@@ -4904,11 +4939,20 @@ function syncPanelTabs() {
 
 function switchView(view) {
   if (state.view === view) return;
+  const wasBubbles = state.view === 'search';
   state.view = view;
   wake();
   const bubbles = view === 'search';
+  if (bubbles && !wasBubbles) bubbleScroll = window.scrollY || 0;
   document.body.classList.toggle('bubble-mode', bubbles);
-  if (!bubbles) stopBubbleSim();
+  document.documentElement.classList.toggle('bubble-mode', bubbles);
+  if (bubbles) {
+    window.scrollTo(0, 0);
+    syncBubbleViewport();
+  } else {
+    stopBubbleSim();
+    if (wasBubbles && bubbleScroll) window.scrollTo(0, bubbleScroll);
+  }
   for (const section of $$('.view')) section.hidden = section.dataset.view !== view;
   for (const btn of $$('.dock-btn')) {
     const active = btn.dataset.nav === view;
@@ -4924,11 +4968,10 @@ function switchView(view) {
     }
   }
   if (bubbles) {
-    requestAnimationFrame(() => startBubbleSim());
-    setTimeout(() => {
-      const input = $('#deepInput');
-      if (input && !input.value) input.focus();
-    }, 60);
+    requestAnimationFrame(() => {
+      syncBubbleViewport();
+      startBubbleSim();
+    });
   }
   if (view === 'files' || view === 'settings') renderFileLists();
   if (view === 'settings') renderSettings();
@@ -5065,7 +5108,9 @@ if (bubbleField) {
 }
 let bubbleResizeTimer = 0;
 const relayoutBubbles = () => {
-  if (state.view !== 'search' || !deepState.results.length) return;
+  if (state.view !== 'search') return;
+  syncBubbleViewport();
+  if (!deepState.results.length) return;
   const w = window.innerWidth;
   const h = window.innerHeight;
   if (Math.abs(w - bubbleFit.w) < 2 && Math.abs(h - bubbleFit.h) < 140) return;
@@ -5074,6 +5119,10 @@ const relayoutBubbles = () => {
 };
 window.addEventListener('resize', relayoutBubbles);
 window.addEventListener('orientationchange', relayoutBubbles);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncBubbleViewport);
+  window.visualViewport.addEventListener('scroll', syncBubbleViewport);
+}
 
 for (const btn of $$('.dock-btn')) btn.addEventListener('click', () => switchView(btn.dataset.nav));
 
