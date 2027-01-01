@@ -2003,6 +2003,64 @@ async function rankWithAi(query, list) {
   }
 }
 
+// The Rust link engine (Universal-Link-Resolver, systemd petros-link-resolver
+// on 127.0.0.1:8392) verifies candidate URLs: it follows redirect chains hop
+// by hop with per-hop validation, unwraps tracking wrappers, strips tracking
+// parameters and reports content type and range support. A candidate the
+// engine cannot reach or resolve keeps its plain URL.
+const ENGINE_HOST = "127.0.0.1";
+const ENGINE_PORT = Number(process.env.PETROS_ENGINE_PORT) || 8392;
+
+function engineResolve(target) {
+  return new Promise((resolve) => {
+    if (!/^https?:\/\//i.test(target)) return resolve(null);
+    let payload;
+    try {
+      payload = JSON.stringify({
+        url: target,
+        mode: "full",
+        timeout: 10000,
+        max_redirects: 10,
+      });
+    } catch {
+      return resolve(null);
+    }
+    const request = http.request(
+      {
+        hostname: ENGINE_HOST,
+        port: ENGINE_PORT,
+        path: "/v1/resolve",
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(payload),
+        },
+        timeout: 12000,
+      },
+      (response) => {
+        let body = "";
+        response.on("data", (chunk) => {
+          body += chunk;
+        });
+        response.on("end", () => {
+          try {
+            const answer = JSON.parse(body);
+            resolve(
+              answer && answer.resolution_status === "resolved" ? answer : null,
+            );
+          } catch {
+            resolve(null);
+          }
+        });
+      },
+    );
+    request.on("timeout", () => request.destroy(new Error("engine timeout")));
+    request.on("error", () => resolve(null));
+    request.write(payload);
+    request.end();
+  });
+}
+
 async function deepResearch(query, options = {}) {
   const breadth = Math.max(1, Math.min(8, Number(options.breadth) || 4));
   const depth = Math.max(0, Math.min(3, Number(options.depth) || 1));
@@ -2174,6 +2232,28 @@ async function deepResearch(query, options = {}) {
     });
   }
 
+  // The top candidates are verified through the Rust link engine: it returns
+  // the chain-checked final URL, content type and range support and names the
+  // tracking parameters it stripped, so the page can prefer a verified,
+  // resumable link and drop tracking noise before the download starts.
+  const toVerify = results.slice(0, 8);
+  const engineAnswers = await Promise.all(toVerify.map((row) => engineResolve(row.direct)));
+  engineAnswers.forEach((answer, index) => {
+    if (!answer) return;
+    const row = toVerify[index];
+    if (answer.resolved_url && answer.resolved_url !== row.direct) {
+      row.verified_url = answer.resolved_url;
+    }
+    row.verified = {
+      provider: answer.provider || "",
+      content_type: answer.content_type || "",
+      range_supported: answer.range_supported === true,
+      removed_tracking_parameters: Array.isArray(answer.removed_tracking_parameters)
+        ? answer.removed_tracking_parameters
+        : [],
+    };
+  });
+
   return {
     query,
     breadth,
@@ -2260,6 +2340,17 @@ http
       })
         .then((answer) => send(res, 200, answer))
         .catch((error) => send(res, 200, { error: String((error && error.message) || error) }));
+    }
+    if (url.pathname === "/engine") {
+      const target = url.searchParams.get("url") || "";
+      if (!/^https?:\/\//i.test(target)) return send(res, 400, { error: "url required" });
+      return engineResolve(target)
+        .then((answer) =>
+          answer
+            ? send(res, 200, answer)
+            : send(res, 200, { error: "engine did not resolve or is unavailable" }),
+        )
+        .catch(() => send(res, 200, { error: "engine unavailable" }));
     }
     if (url.pathname === "/probe") {
       const target = url.searchParams.get("url") || "";
