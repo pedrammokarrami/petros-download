@@ -1176,6 +1176,25 @@ function fmhySiteQueries(query, limit) {
     .map(([host]) => "site:" + host + " " + query);
 }
 
+// The kind of file the words ask for (a film, a game, a book, music, a program
+// or a system image) and the queries that name that kind of file outright.
+function intentQueries(query) {
+  const q = String(query || "").trim();
+  if (!q) return [];
+  const groups = [
+    [/(game|rom|playstation|xbox|nintendo|steam|بازی)/i, ["iso", "pc"]],
+    [/(movie|film|video|series|فیلم|سریال)/i, ["mkv", "1080p"]],
+    [/(book|ebook|pdf|manual|magazine|کتاب|مجله)/i, ["pdf", "epub"]],
+    [/(music|album|song|soundtrack|آهنگ|موسیقی)/i, ["mp3", "flac"]],
+    [/(app|software|program|apk|برنامه|نرم.?افزار)/i, ["apk", "setup"]],
+    [/(linux|ubuntu|debian|windows|distro|سیستم.?عامل)/i, ["iso", "download"]],
+  ];
+  for (const [pattern, suffixes] of groups) {
+    if (pattern.test(q)) return suffixes.map((suffix) => q + " " + suffix);
+  }
+  return [];
+}
+
 // What kind of file the words ask for: a film, a game, a book, music, a program
 // or a system image. A matching extension is worth extra points in the ranking.
 function wantedExts(query) {
@@ -1218,6 +1237,12 @@ function scoreCandidate(candidate, words, exts) {
   if (words.length > 1 && haystack.includes(words.join(" "))) score += 25;
   if (longest.length && mainMatched === 0) score *= 0.45;
   if (ext && exts.has(ext)) score += 18;
+  // A game asked for is the game, not the trailer about it; a film is the film,
+  // not its soundtrack.
+  const gameIntent = exts.has("iso");
+  if (gameIntent && /(trailer|teaser|leak|soundtrack|wallpaper|gameplay|walkthrough|review|ost\b|theme)/i.test(haystack)) score -= 18;
+  if (gameIntent && candidate.size > 100 * 1024 * 1024 && ext !== "iso" && /\.(zip|rar|7z)$/i.test(candidate.name || "")) score += 6;
+  if (/\.torrent$/i.test(candidate.name || "")) score -= 4;
   if (candidate.downloads > 0) score += Math.min(8, Math.log10(candidate.downloads + 1) * 2);
   if (candidate.verified) score += 8;
   if (candidate.trusted) score += 4;
@@ -1686,6 +1711,7 @@ async function planResearchQueries(query, breadth, learnings) {
       breadth +
       " short, different search queries that would find the actual files (archives, disc images, videos, books, programs). Keep each query to 2 to 6 words, with no filler like download, free, best or full. " +
       "For a rare or obscure file, add its known aliases, its revision or part numbers (for example Kickstart 1.3 is also version 34.005), the publisher or platform, and the collection that archives it (TOSEC, No-Intro, Redump, GoodTools, WinWorld, Internet Archive). " +
+      "For a game name the platform and the file kind (ISO, repack); for a film its resolution; for a book its format. " +
       "No explanation, JSON array of strings only.",
     6000,
     400,
@@ -1820,10 +1846,20 @@ async function deepResearch(query, options = {}) {
     // The first round also searches inside the hosts fmhy.net lists for this
     // request, and inside the ones the resolver already names, so their pages
     // are looked at directly instead of waiting to be found by a general search.
-    const plan =
-      round === 0 && queries.length
-        ? queries.concat(fmhySiteQueries(query, 2), ["site:github.com " + query, "site:sourceforge.net " + query])
-        : queries;
+    // Every query is also asked with the kind of file the request implies
+    // ("… iso" for a game, "… mkv" for a film), so a game is not answered with
+    // its trailer and a film with its poster.
+    let plan = queries;
+    if (round === 0 && queries.length) {
+      const expanded = [];
+      for (const item of queries.concat([query])) {
+        expanded.push(item);
+        for (const variant of intentQueries(item)) expanded.push(variant);
+      }
+      plan = [...new Set(expanded)]
+        .concat(fmhySiteQueries(query, 2), ["site:github.com " + query, "site:sourceforge.net " + query])
+        .slice(0, 14);
+    }
     // A round's queries run a few at a time: the same search in parallel reaches
     // the deadline answers much sooner than one after another.
     const queue = plan.slice();
