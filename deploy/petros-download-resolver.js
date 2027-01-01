@@ -1193,15 +1193,33 @@ function fmhyIntentHosts(exts, limit) {
         : exts.has("mp3")
           ? /^\/audio/i
           : /^\/(downloading|file-tools|system-tools)/i;
-  const wantSections = exts.has("iso")
-    ? /(repack|games|game|pc games|rom|direct download|torrent|software)/i
-    : /(download|site|directory|index|stream)/i;
+  // The order of the sections on the page says how close each list is to the
+  // file asked for: repacks, then game downloads, then console ROM sites.
+  const sectionRank = (section) => {
+    const s = String(section || "");
+    if (exts.has("iso")) {
+      if (/repack/i.test(s)) return 4;
+      if (/download games/i.test(s)) return 3;
+      if (/(playstation|nintendo)\s+roms|rom sites/i.test(s)) return 2;
+      if (/torrent|direct download/i.test(s)) return 1;
+      return 0;
+    }
+    if (/download|direct|stream/i.test(s)) return 2;
+    return /site|directory|index|tool/i.test(s) ? 1 : 0;
+  };
+  const ranked = [];
   for (const link of index.links) {
-    if (!wantPages.test(link.p || "") || !wantSections.test(link.s || "")) continue;
-    if (!link.host || seen.has(link.host)) continue;
-    if (/^(github\.com|sourceforge\.net|archive\.org|google\.com|youtube\.com|twitter\.com|x\.com|reddit\.com|discord\.gg)$/i.test(link.host)) continue;
-    seen.add(link.host);
-    out.push(link.host);
+    if (!wantPages.test(link.p || "")) continue;
+    const rank = sectionRank(link.s);
+    if (!rank || !link.host) continue;
+    ranked.push({ host: link.host, rank });
+  }
+  ranked.sort((a, b) => b.rank - a.rank);
+  for (const item of ranked) {
+    if (seen.has(item.host)) continue;
+    if (/^(github\.com|sourceforge\.net|archive\.org|google\.com|youtube\.com|twitter\.com|x\.com|reddit\.com|discord\.gg|virustotal\.com|tria\.ge)$/i.test(item.host)) continue;
+    seen.add(item.host);
+    out.push(item.host);
     if (out.length >= limit) return out;
   }
   return out;
@@ -1962,7 +1980,7 @@ async function deepResearch(query, options = {}) {
       plan = [...new Set(expanded)]
         .concat(
           fmhySiteQueries(query, 2),
-          fmhyIntentHosts(exts, 2).map((host) => "site:" + host + " " + query),
+          fmhyIntentHosts(exts, 3).map((host) => "site:" + host + " " + query),
           ["site:github.com " + query, "site:sourceforge.net " + query],
         )
         .slice(0, 16);
