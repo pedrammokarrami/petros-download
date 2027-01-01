@@ -1221,11 +1221,15 @@ function scoreCandidate(candidate, words, exts) {
   const haystack = ((candidate.title || "") + " " + (candidate.name || "")).toLowerCase();
   const ext = ((/\.([a-z0-9]{2,8})$/i.exec(candidate.name || "") || [])[1] || "").toLowerCase();
   const longest = [...words].sort((a, b) => b.length - a.length).slice(0, Math.min(2, words.length));
+  const phrase = words.join(" ");
+  // Very short words ("vi", "pc", "2") appear inside almost anything, so they
+  // carry little weight and a two-word query only counts fully when the pair
+  // is there in order.
   let totalWeight = 0;
   let matchedWeight = 0;
   let mainMatched = 0;
   for (const word of words) {
-    const weight = 1 + Math.min(1.5, word.length / 8);
+    const weight = word.length >= 4 ? 1 + Math.min(1.5, word.length / 8) : 0.35;
     totalWeight += weight;
     if (haystack.includes(word)) {
       matchedWeight += weight;
@@ -1234,7 +1238,8 @@ function scoreCandidate(candidate, words, exts) {
   }
   let score = totalWeight > 0 ? (matchedWeight / totalWeight) * 60 : 0;
   if (words.length && matchedWeight === totalWeight) score += 10;
-  if (words.length > 1 && haystack.includes(words.join(" "))) score += 25;
+  if (words.length > 1 && haystack.includes(phrase)) score += 25;
+  else if (words.length === 2) score *= 0.6;
   if (longest.length && mainMatched === 0) score *= 0.45;
   if (ext && exts.has(ext)) score += 18;
   // A game asked for is the game, not the trailer about it; a film is the film,
