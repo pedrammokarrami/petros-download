@@ -1176,6 +1176,37 @@ function fmhySiteQueries(query, limit) {
     .map(([host]) => "site:" + host + " " + query);
 }
 
+// The hosts fmhy.net lists under the sections for the kind of file asked for
+// (repack and game-download sites for a game, video sites for a film …): a
+// site: query inside them reaches the download page of a file that no archive
+// carries, and that page is then opened for its links.
+function fmhyIntentHosts(exts, limit) {
+  const index = fmhyIndex();
+  const out = [];
+  const seen = new Set();
+  const wantPages = exts.has("iso")
+    ? /^\/(gaming|downloading|torrenting|gaming-tools)/i
+    : exts.has("mp4") || exts.has("mkv")
+      ? /^\/video/i
+      : exts.has("pdf") || exts.has("epub")
+        ? /^\/reading/i
+        : exts.has("mp3")
+          ? /^\/audio/i
+          : /^\/(downloading|file-tools|system-tools)/i;
+  const wantSections = exts.has("iso")
+    ? /(repack|games|game|pc games|rom|direct download|torrent|software)/i
+    : /(download|site|directory|index|stream)/i;
+  for (const link of index.links) {
+    if (!wantPages.test(link.p || "") || !wantSections.test(link.s || "")) continue;
+    if (!link.host || seen.has(link.host)) continue;
+    if (/^(github\.com|sourceforge\.net|archive\.org|google\.com|youtube\.com|twitter\.com|x\.com|reddit\.com|discord\.gg)$/i.test(link.host)) continue;
+    seen.add(link.host);
+    out.push(link.host);
+    if (out.length >= limit) return out;
+  }
+  return out;
+}
+
 // The kind of file the words ask for (a film, a game, a book, music, a program
 // or a system image) and the queries that name that kind of file outright.
 function intentQueries(query) {
@@ -1662,6 +1693,57 @@ async function candidateFromHit(hit, words, exts) {
   return candidate;
 }
 
+// A download page fmhy.net lists (a repack or game-download site) is opened and
+// its links are read: a direct file link, a .torrent the page offers, or a link
+// to a file host the resolver knows is turned into a file candidate. A page is
+// opened once per research run; the whole crawl is capped so a round stays fast.
+const openedPages = new Set();
+const FILE_HOST_LINK = /(^|\.)(pixeldrain\.com|mediafire\.com|gofile\.io|drive\.google\.com|docs\.google\.com|dropbox\.com|archive\.org|sourceforge\.net|github\.com)$/i;
+
+async function fileLinksFromPage(pageUrl, pageTitle, words, exts, crawl) {
+  const out = [];
+  if (!pageUrl || openedPages.has(pageUrl)) return out;
+  openedPages.add(pageUrl);
+  const page = await withTimeout(
+    request(pageUrl, { headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml" } }),
+    9000,
+    null,
+  );
+  if (!page || page.status !== 200 || !page.body || page.body.length > 4 * 1024 * 1024) return out;
+  const html = page.body;
+  const title = pageTitle || decodeEntities(((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html) || [])[1] || "").trim());
+  const wanted = [];
+  for (const anchor of searchAnchors(html).slice(0, 600)) {
+    let href = anchor.href.replace(/&amp;/g, "&").trim();
+    if (href.startsWith("//")) href = "https:" + href;
+    if (!/^https?:\/\//i.test(href)) continue;
+    let host = "";
+    try {
+      host = new URL(href).hostname.toLowerCase().replace(/^www\./, "");
+    } catch {
+      continue;
+    }
+    // The site's own pages and social links are not files.
+    if (host === new URL(pageUrl).hostname.toLowerCase().replace(/^www\./, "")) continue;
+    const isFile = FILE_EXT.test(href.split("?")[0]);
+    if (!isFile && host === "archive.org") continue;
+    if (!isFile && !FILE_HOST_LINK.test(host)) continue;
+    if (wanted.some((item) => item.href === href)) continue;
+    wanted.push({ href, title: anchor.text || title });
+    if (wanted.length >= 10) break;
+  }
+  for (const link of wanted.slice(0, 6)) {
+    if (crawl.files >= 12) break;
+    const candidate = await candidateFromHit({ url: link.href, title: link.title || title }, words, exts);
+    if (!candidate) continue;
+    crawl.files += 1;
+    candidate.title = title || candidate.title;
+    candidate.page = pageUrl;
+    out.push(candidate);
+  }
+  return out;
+}
+
 async function askAiText(system, prompt, timeoutMs, maxTokens) {
   try {
     const body = JSON.stringify({
@@ -1793,7 +1875,8 @@ async function deepResearch(query, options = {}) {
   const candidates = new Map();
   const learnings = [];
   const asked = [];
-  const used = { fmhy: 0, archive: 0, web: 0 };
+  const used = { fmhy: 0, archive: 0, web: 0, pages: 0 };
+  const crawl = { files: 0 };
   let rounds = 0;
 
   const add = (candidate) => {
@@ -1833,7 +1916,21 @@ async function deepResearch(query, options = {}) {
       if (seen.has(hit.url) || Date.now() > deadline) continue;
       seen.add(hit.url);
       used.web += 1;
-      add(await candidateFromHit(hit, words, exts));
+      const direct = await candidateFromHit(hit, words, exts);
+      if (direct) {
+        add(direct);
+        continue;
+      }
+      // A page on a host fmhy.net lists is opened and its links are read: the
+      // game's own download page has no archive.org copy to fall back on.
+      let host = "";
+      try {
+        host = new URL(hit.url).hostname.toLowerCase().replace(/^www\./, "");
+      } catch {}
+      if (host && used.pages < 8 && isFmhyHost(host) && Date.now() < deadline) {
+        used.pages += 1;
+        for (const fromPage of await fileLinksFromPage(hit.url, hit.title, words, exts, crawl)) add(fromPage);
+      }
     }
     for (const item of best(6)) {
       const note = String(item.title || item.name || "").replace(/\s+/g, " ").slice(0, 140);
@@ -1863,8 +1960,12 @@ async function deepResearch(query, options = {}) {
         for (const variant of intentQueries(item)) expanded.push(variant);
       }
       plan = [...new Set(expanded)]
-        .concat(fmhySiteQueries(query, 2), ["site:github.com " + query, "site:sourceforge.net " + query])
-        .slice(0, 14);
+        .concat(
+          fmhySiteQueries(query, 2),
+          fmhyIntentHosts(exts, 2).map((host) => "site:" + host + " " + query),
+          ["site:github.com " + query, "site:sourceforge.net " + query],
+        )
+        .slice(0, 16);
     }
     // A round's queries run a few at a time: the same search in parallel reaches
     // the deadline answers much sooner than one after another.
@@ -1937,6 +2038,7 @@ async function deepResearch(query, options = {}) {
       fmhy: { links: fmhyIndex().links.length, pages: fmhyIndex().pages, checked: used.fmhy },
       archive: used.archive,
       web: used.web,
+      pages: used.pages,
       webLog: webLog.slice(-4).map((entry) => ({ engine: entry.engine, status: entry.status, hits: entry.hits })),
     },
     took: Date.now() - startedAt,
