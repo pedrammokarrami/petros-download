@@ -1193,15 +1193,32 @@ function wantedExts(query) {
   return out;
 }
 
+// How well a file answers the request. Words are weighted by how much they
+// narrow the search (a long word like "kickstart" says more than "rom"), the
+// whole phrase in order counts extra, and a file that matches only the minor
+// words (a version number shared with something else) is held well below one
+// that matches the main words.
 function scoreCandidate(candidate, words, exts) {
   const haystack = ((candidate.title || "") + " " + (candidate.name || "")).toLowerCase();
-  const matched = words.filter((word) => haystack.includes(word)).length;
   const ext = ((/\.([a-z0-9]{2,8})$/i.exec(candidate.name || "") || [])[1] || "").toLowerCase();
-  let score = 0;
-  if (words.length) score += (matched / words.length) * 60;
-  if (words.length && matched === words.length) score += 10;
+  const longest = [...words].sort((a, b) => b.length - a.length).slice(0, Math.min(2, words.length));
+  let totalWeight = 0;
+  let matchedWeight = 0;
+  let mainMatched = 0;
+  for (const word of words) {
+    const weight = 1 + Math.min(1.5, word.length / 8);
+    totalWeight += weight;
+    if (haystack.includes(word)) {
+      matchedWeight += weight;
+      if (longest.includes(word)) mainMatched += 1;
+    }
+  }
+  let score = totalWeight > 0 ? (matchedWeight / totalWeight) * 60 : 0;
+  if (words.length && matchedWeight === totalWeight) score += 10;
+  if (words.length > 1 && haystack.includes(words.join(" "))) score += 25;
+  if (longest.length && mainMatched === 0) score *= 0.45;
   if (ext && exts.has(ext)) score += 18;
-  if (candidate.downloads > 0) score += Math.min(12, Math.log10(candidate.downloads + 1) * 3);
+  if (candidate.downloads > 0) score += Math.min(8, Math.log10(candidate.downloads + 1) * 2);
   if (candidate.verified) score += 8;
   if (candidate.trusted) score += 4;
   if (candidate.fmhy) score += 10;
@@ -1652,9 +1669,11 @@ async function planResearchQueries(query, breadth, learnings) {
       (learnings.length ? "Already found: " + learnings.slice(0, 8).join(" | ") + "\n" : "") +
       "Write at most " +
       breadth +
-      " short, different search queries that would find the actual files (archives, disc images, videos, books, programs). No explanation, JSON array of strings only.",
+      " short, different search queries that would find the actual files (archives, disc images, videos, books, programs). " +
+      "For a rare or obscure file, add its known aliases, its revision or part numbers (for example Kickstart 1.3 is also version 34.005), the publisher or platform, and the collection that archives it (TOSEC, No-Intro, Redump, GoodTools, WinWorld, Internet Archive). " +
+      "No explanation, JSON array of strings only.",
     6000,
-    300,
+    400,
   );
   const planned = parseQueryList(text);
   if (planned.length) return [...new Set(planned)].slice(0, breadth);
@@ -1674,7 +1693,7 @@ async function nextResearchQueries(query, found, breadth) {
       JSON.stringify(titles).slice(0, 1500) +
       "\nWrite at most " +
       count +
-      " new, more specific search queries that would find better or missing files for the request. JSON array of strings only.",
+      " new, more specific search queries that would find better or missing files for the request (use any alias, revision name or collection the findings point to). JSON array of strings only.",
     9000,
     250,
   );
@@ -1773,6 +1792,11 @@ async function deepResearch(query, options = {}) {
   };
 
   let queries = await planResearchQueries(query, breadth, learnings);
+  // The visitor's own words always run as written, beside the planner's queries.
+  const core = String(query).trim();
+  if (core && !queries.some((item) => item.toLowerCase() === core.toLowerCase())) {
+    queries = [core, ...queries].slice(0, Math.max(1, breadth));
+  }
   for (let round = 0; round <= depth; round += 1) {
     rounds = round + 1;
     // The first round also searches inside the hosts fmhy.net lists for this
