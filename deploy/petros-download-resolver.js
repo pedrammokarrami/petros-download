@@ -1260,7 +1260,7 @@ function fmhyIntentHosts(exts, limit) {
       if (taken >= pass.max || out.length >= limit) break;
       if (item.rank < pass.min || item.rank >= (pass.min === 2 ? 4 : 99)) continue;
       if (seen.has(item.host)) continue;
-      if (/^(github\.com|sourceforge\.net|archive\.org|google\.com|youtube\.com|twitter\.com|x\.com|reddit\.com|discord\.gg|virustotal\.com|tria\.ge)$/i.test(item.host)) continue;
+      if (/^(github\.com|sourceforge\.net|archive\.org|google\.com|youtube\.com|twitter\.com|x\.com|reddit\.com|discord\.gg|virustotal\.com|tria\.ge|rentry\.co|greasyfork\.org|cobalt\.directory|t\.me|telegram\.dog|telegram\.me|paste\.to|notebin\.de)$/i.test(item.host)) continue;
       seen.add(item.host);
       out.push(item.host);
       taken += 1;
@@ -1357,7 +1357,7 @@ function scoreCandidate(candidate, words, exts) {
   if (!gameIntent && isFilmIntent(exts)) {
     const asked = words.join(" ");
     if (/(trailer|teaser|sample|clip|interview|featurette|behind the scenes|first look|recap|review|reaction|soundtrack|ost\b|theme|poster|wallpaper|promo)/i.test(haystack)) score -= 20;
-    if (/\.torrent$/i.test(candidate.name || "")) score -= 14;
+    if (/\.torrent$/i.test(candidate.name || "")) score -= 22;
     if (/(^|[^a-z])(cam|camrip|hdcam|hdts|telesync|hdtc)([^a-z]|$)/i.test(haystack)) score -= 8;
     if (/(bluray|blu-ray|bdrip|brrip|web-?dl|webrip|remux|hevc|x265|h\.?265|2160p|1080p)/i.test(haystack)) score += 6;
     const bytes = Number(candidate.size) || 0;
