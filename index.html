@@ -1778,8 +1778,19 @@
     position: absolute; top: calc(env(safe-area-inset-top, 0px) + 14px);
     inset-inline: 16px; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 8px;
   }
+  .bubble-bar-row { width: 100%; max-width: 668px; display: flex; align-items: center; gap: 10px; }
+  .bubble-close {
+    flex: none; width: 46px; height: 46px; border-radius: 50%; padding: 0; display: grid; place-items: center;
+    color: #eef4fa; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    border: 1px solid rgba(238, 244, 250, 0.42);
+    background: linear-gradient(180deg, rgba(196, 206, 216, 0.32) 0%, rgba(74, 82, 90, 0.42) 100%);
+    -webkit-backdrop-filter: blur(20px) saturate(1.35); backdrop-filter: blur(20px) saturate(1.35);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -10px 18px rgba(0, 0, 0, 0.3), 0 12px 30px rgba(0, 0, 0, 0.45);
+  }
+  .bubble-close svg { width: 20px; height: 20px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
+  .bubble-close:active { transform: scale(0.94); }
   .bubble-search {
-    width: min(100%, 620px); height: 58px; display: flex; align-items: center; gap: 10px;
+    flex: 1 1 auto; min-width: 0; height: 58px; display: flex; align-items: center; gap: 10px;
     padding: 0 10px 0 12px; border-radius: 999px;
     background: linear-gradient(180deg, rgba(196, 206, 216, 0.32) 0%, rgba(74, 82, 90, 0.42) 100%);
     border: 1px solid rgba(238, 244, 250, 0.42);
@@ -1930,6 +1941,39 @@
     box-shadow: inset 0 -6px 12px rgba(0, 0, 0, 0.32);
     opacity: 0.75;
   }
+  /* Ask before a bubble downloads: a small glass sheet over the field. */
+  .dl-confirm {
+    position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px;
+    background: rgba(8, 10, 12, 0.55);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    animation: fadeIn 160ms ease both;
+  }
+  .dl-confirm[hidden] { display: none; }
+  .dl-confirm-card {
+    width: min(100%, 380px); padding: 22px 20px 18px; border-radius: 26px; text-align: center; color: #f4f8fb;
+    background: linear-gradient(180deg, rgba(84, 92, 100, 0.92) 0%, rgba(30, 34, 38, 0.96) 100%);
+    border: 1px solid rgba(238, 244, 250, 0.34);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  }
+  .dl-confirm-title { margin: 0 0 12px; font-size: 17px; font-weight: 700; }
+  .dl-confirm-file {
+    margin: 0; font-size: 13.5px; font-weight: 600; color: #eef5fb; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .dl-confirm-meta { margin: 6px 0 0; font-size: 12px; color: rgba(230, 238, 246, 0.7); }
+  .dl-confirm-meta:empty { display: none; }
+  .dl-confirm-actions { display: flex; gap: 10px; margin-top: 18px; }
+  .dl-confirm-btn {
+    flex: 1 1 0; height: 46px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 14px; font-weight: 650;
+    color: #f1f6fb; border: 1px solid rgba(238, 244, 250, 0.3); background: rgba(255, 255, 255, 0.06);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .dl-confirm-yes {
+    color: #10161c; border-color: rgba(255, 255, 255, 0.7);
+    background: linear-gradient(180deg, #f3f7fb 0%, #b9c6d2 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 22px rgba(0, 0, 0, 0.45);
+  }
+  .dl-confirm-btn:active { transform: scale(0.97); }
   body.reduce-motion .bubble,
   body.reduce-motion .bubble-mote { box-shadow: inset 0 -12px 24px rgba(0, 0, 0, 0.45), 0 10px 24px rgba(0, 0, 0, 0.5); }
 </style>
@@ -2034,11 +2078,14 @@
     <section class="view view-bubbles" data-view="search" hidden aria-label="Search">
       <div class="brushed-sheen" aria-hidden="true"></div>
       <div class="bubble-bar-wrap">
-        <form class="bubble-search" id="deepForm" role="search">
-          <button class="bubble-ico" id="deepBtn" type="submit" aria-label="Search"></button>
-          <input id="deepInput" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" dir="auto" data-i18n-placeholder="bubblePlaceholder" />
-          <button class="mode-pill" id="deepDepthBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="deepModes"></button>
-        </form>
+        <div class="bubble-bar-row">
+          <button type="button" class="bubble-close" id="bubbleClose" data-i18n-aria="platformsClose"></button>
+          <form class="bubble-search" id="deepForm" role="search">
+            <button class="bubble-ico" id="deepBtn" type="submit" aria-label="Search"></button>
+            <input id="deepInput" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" dir="auto" data-i18n-placeholder="bubblePlaceholder" />
+            <button class="mode-pill" id="deepDepthBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="deepModes"></button>
+          </form>
+        </div>
         <p class="bubble-status" id="deepStatus" hidden></p>
       </div>
       <div class="bubble-modes" id="deepModes" role="listbox" hidden></div>
@@ -2154,6 +2201,17 @@
 
 <div class="dropzone" id="dropzone" hidden>
   <div class="dropzone-inner" data-i18n="dropHint"></div>
+</div>
+<div class="dl-confirm" id="dlConfirm" hidden>
+  <section class="dl-confirm-card" role="dialog" aria-modal="true" aria-labelledby="dlConfirmTitle">
+    <p class="dl-confirm-title" id="dlConfirmTitle"></p>
+    <p class="dl-confirm-file" id="dlConfirmFile" dir="auto"></p>
+    <p class="dl-confirm-meta" id="dlConfirmMeta" dir="ltr"></p>
+    <div class="dl-confirm-actions">
+      <button type="button" class="dl-confirm-btn" id="dlConfirmNo" data-i18n="cancel"></button>
+      <button type="button" class="dl-confirm-btn dl-confirm-yes" id="dlConfirmYes" data-i18n="download"></button>
+    </div>
+  </section>
 </div>
 <input type="file" id="filePick" hidden multiple />
 <p id="srStatus" class="sr-only" aria-live="polite"></p>
@@ -2649,6 +2707,10 @@ function applyLanguage() {
   $('#pasteBtn').innerHTML = ICON.paste;
   const bubbleIcon = $('#deepBtn');
   if (bubbleIcon) bubbleIcon.innerHTML = ICON.search;
+  const bubbleCloseIcon = $('#bubbleClose');
+  if (bubbleCloseIcon) bubbleCloseIcon.innerHTML = ICON.cancel;
+  const confirmTitle = $('#dlConfirmTitle');
+  if (confirmTitle) confirmTitle.textContent = t('deepDownload') + '?';
   syncDepthUI();
   const dockIcons = { home: ICON.home, search: ICON.search, files: ICON.files, settings: ICON.settings };
   for (const btn of $$('.dock-btn')) {
@@ -4009,6 +4071,7 @@ const bubbleSim = { nodes: [], w: 0, h: 0, top: 0, raf: 0, last: 0, running: fal
 let bubbleDrag = null;
 let bubbleFit = { w: 0, h: 0 };
 let bubbleScroll = 0;
+let bubbleReturn = 'home';
 
 function bubbleMetrics() {
   const field = $('#deepRows');
@@ -4097,7 +4160,7 @@ function renderDeep() {
     download.addEventListener('pointerdown', (event) => event.stopPropagation());
     download.addEventListener('click', (event) => {
       event.stopPropagation();
-      downloadResearch(result, download);
+      askDownload(result);
     });
     el.append(title, meta, why, download);
     el.addEventListener('keydown', (event) => {
@@ -4303,12 +4366,12 @@ function stopBubbleSim() {
 
 function tapBubble(node) {
   if (!node || node.mote) return;
-  const wasSelected = node.el.classList.contains('is-selected');
   for (const other of bubbleSim.nodes) {
     if (!other.mote) other.el.classList.remove('is-selected');
   }
-  if (!wasSelected) node.el.classList.add('is-selected');
+  node.el.classList.add('is-selected');
   if (!bubbleSim.running) paintBubbles(performance.now());
+  askDownload(deepState.results[Number(node.el.dataset.index)]);
 }
 
 function attachBubblePointer(node) {
@@ -4378,6 +4441,30 @@ async function downloadResearch(result, button) {
   } finally {
     if (button) button.disabled = false;
   }
+}
+
+// Tapping a bubble or its glyph asks first: the download only joins the list
+// when the visitor says yes in the little glass sheet.
+let pendingDownload = null;
+function askDownload(result) {
+  const layer = $('#dlConfirm');
+  const direct = result && (result.direct || result.url);
+  if (!layer || !direct) return;
+  pendingDownload = result;
+  const title = $('#dlConfirmTitle');
+  const file = $('#dlConfirmFile');
+  const meta = $('#dlConfirmMeta');
+  if (title) title.textContent = t('deepDownload') + '?';
+  if (file) file.textContent = result.name || result.title || direct;
+  if (meta) meta.textContent = [result.size > 0 ? fmtBytes(result.size) : '', result.host || ''].filter(Boolean).join(' · ');
+  layer.hidden = false;
+  const yes = $('#dlConfirmYes');
+  if (yes && yes.focus) requestAnimationFrame(() => yes.focus({ preventScroll: true }));
+}
+function closeDownloadConfirm() {
+  const layer = $('#dlConfirm');
+  if (layer) layer.hidden = true;
+  pendingDownload = null;
 }
 
 async function runDeepResearch() {
@@ -4939,11 +5026,16 @@ function syncPanelTabs() {
 
 function switchView(view) {
   if (state.view === view) return;
-  const wasBubbles = state.view === 'search';
+  const previous = state.view;
+  const wasBubbles = previous === 'search';
   state.view = view;
   wake();
   const bubbles = view === 'search';
-  if (bubbles && !wasBubbles) bubbleScroll = window.scrollY || 0;
+  if (bubbles && !wasBubbles) {
+    bubbleScroll = window.scrollY || 0;
+    if (previous && previous !== 'search') bubbleReturn = previous;
+  }
+  if (!bubbles && wasBubbles) closeDownloadConfirm();
   document.body.classList.toggle('bubble-mode', bubbles);
   document.documentElement.classList.toggle('bubble-mode', bubbles);
   if (bubbles) {
@@ -5095,6 +5187,8 @@ if (depthPill && depthMenu) {
     if (event.key === 'Escape' && !depthMenu.hidden) {
       depthMenu.hidden = true;
       depthPill.setAttribute('aria-expanded', 'false');
+      // Escape closed the mode menu; it should not also close the whole view.
+      event.stopImmediatePropagation();
     }
   });
 }
@@ -5106,6 +5200,31 @@ if (bubbleField) {
     }
   });
 }
+const bubbleCloseBtn = $('#bubbleClose');
+if (bubbleCloseBtn) bubbleCloseBtn.addEventListener('click', () => switchView(bubbleReturn || 'home'));
+const downloadConfirm = $('#dlConfirm');
+if (downloadConfirm) {
+  const yesBtn = $('#dlConfirmYes');
+  const noBtn = $('#dlConfirmNo');
+  if (yesBtn) yesBtn.addEventListener('click', () => {
+    const result = pendingDownload;
+    closeDownloadConfirm();
+    if (result) downloadResearch(result);
+  });
+  if (noBtn) noBtn.addEventListener('click', closeDownloadConfirm);
+  downloadConfirm.addEventListener('pointerdown', (event) => {
+    if (event.target === downloadConfirm) closeDownloadConfirm();
+  });
+}
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  if (downloadConfirm && !downloadConfirm.hidden) {
+    closeDownloadConfirm();
+    return;
+  }
+  const menu = $('#deepModes');
+  if (state.view === 'search' && (!menu || menu.hidden)) switchView(bubbleReturn || 'home');
+});
 let bubbleResizeTimer = 0;
 const relayoutBubbles = () => {
   if (state.view !== 'search') return;
