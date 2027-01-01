@@ -1238,6 +1238,21 @@ function describeCandidate(candidate, words) {
   return parts.join(" · ");
 }
 
+// Archive.org matches every word it is given, so a long sentence misses much:
+// beside the query as planned, the same words without filler and without
+// version numbers are asked too (a revision number that is only in the file's
+// own numbering keeps an item out of reach otherwise).
+const ARCHIVE_FILLER = new Set(["download", "free", "best", "full", "online", "search", "get", "file", "files", "torrent", "direct", "link", "links"]);
+function archiveQueries(query) {
+  const words = String(query || "").split(/\s+/).filter(Boolean);
+  const compact = words.filter((word) => !ARCHIVE_FILLER.has(word.toLowerCase()));
+  const withoutVersion = compact.filter((word) => !/^v?\d+(\.\d+)*$/i.test(word));
+  const out = [String(query || "").trim()];
+  if (compact.length >= 2 && compact.join(" ") !== out[0]) out.push(compact.join(" "));
+  if (withoutVersion.length >= 2 && !out.includes(withoutVersion.join(" "))) out.push(withoutVersion.join(" "));
+  return [...new Set(out)].slice(0, 3);
+}
+
 async function archiveSearch(query, limit) {
   const target =
     "https://archive.org/advancedsearch.php?q=" +
@@ -1669,7 +1684,7 @@ async function planResearchQueries(query, breadth, learnings) {
       (learnings.length ? "Already found: " + learnings.slice(0, 8).join(" | ") + "\n" : "") +
       "Write at most " +
       breadth +
-      " short, different search queries that would find the actual files (archives, disc images, videos, books, programs). " +
+      " short, different search queries that would find the actual files (archives, disc images, videos, books, programs). Keep each query to 2 to 6 words, with no filler like download, free, best or full. " +
       "For a rare or obscure file, add its known aliases, its revision or part numbers (for example Kickstart 1.3 is also version 34.005), the publisher or platform, and the collection that archives it (TOSEC, No-Intro, Redump, GoodTools, WinWorld, Internet Archive). " +
       "No explanation, JSON array of strings only.",
     6000,
@@ -1771,10 +1786,13 @@ async function deepResearch(query, options = {}) {
           add(fromFmhy);
         }
       }
-      for (const item of (await archiveSearch(planned, 16)).slice(0, 8)) {
+      for (const archiveQuery of archiveQueries(planned)) {
         if (Date.now() > deadline) break;
-        used.archive += 1;
-        for (const candidate of await archiveCandidates(item, words, exts)) add(candidate);
+        for (const item of (await archiveSearch(archiveQuery, 12)).slice(0, 6)) {
+          if (Date.now() > deadline) break;
+          used.archive += 1;
+          for (const candidate of await archiveCandidates(item, words, exts)) add(candidate);
+        }
       }
     }
     const hits = [...(await firecrawlSearch(planned, 5)), ...(await webSearch(planned, 6))];
