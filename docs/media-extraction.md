@@ -57,6 +57,25 @@ The [imputnet/cobalt](https://github.com/imputnet/cobalt) API and a Piped instan
 fallbacks for when our own API is unreachable; cobalt is AGPL-3.0 and is only called over HTTP,
 never linked or redistributed here.
 
+## The automatic pipeline (`/run`)
+
+`GET /run?q=<search query or link>` runs the whole chain by itself, in the background: the
+sources are searched (fmhy's index, archive.org, the web engines, and — when no file turns up —
+yt-dlp's own `ytsearch`), the best candidate is picked with the request's words and intent, the
+link is resolved to a byte-confirmed direct URL, and the download starts (a server job for video
+pages, a confirmed proxy link for files). `/run?id=` reports the state and every step taken.
+
+The one step no automation can do for the visitor is a human challenge. When a download page
+answers its link only after a typed CAPTCHA (or a download is stopped by a bot check or a
+sign-in wall), the run pauses as `needs_human` and serves a small view at `/view?id=` with the
+challenge image (fetched through `/challenge` with the page's own cookies) or the reason it is
+waiting. `GET /run/answer?id=&answer=` continues the run automatically from where it stopped —
+everything before and after the challenge stays automatic. Interactive widgets (reCAPTCHA,
+hCaptcha, Turnstile) are answered on the real page the view links to, then `/run/retry` starts
+the resolve step again. The chain is covered end to end by `deploy/test-resolver.js` (a mock
+file host, a fake yt-dlp and a fake ffmpeg on loopback; every external source switched off with
+`PETROS_NO_NET=1`), run as the `resolver` CI job.
+
 ## Evaluated and deliberately not used in the core
 
 | Project | Licence | Verdict |
@@ -68,7 +87,9 @@ never linked or redistributed here.
 
 ## Not yet verified here
 
-No live end-to-end YouTube download has been run from this project's CI: it depends on
-YouTube's current challenges and on third-party resolvers. The adapter is covered by tests
-against fake `yt-dlp` and `ffmpeg` binaries only, which check the integration (arguments,
-format choice, merge, fallback), not YouTube's behaviour of the day.
+Live end-to-end YouTube extraction is still not automated: it depends on YouTube's current
+challenges and on third-party resolvers. What CI does verify is the integration: the `media`
+job installs real yt-dlp and FFmpeg with `tools/install-ytdlp.sh`, runs the adapter tests
+(against fake binaries, so they stay deterministic), and a detection test asserting that the
+engine registers the media adapter when yt-dlp is on PATH. Verify a live download manually
+with `ude download <media page URL>` on a machine that has the tools installed.

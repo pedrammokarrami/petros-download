@@ -8,8 +8,23 @@
 //                          Range support (googlevideo URLs are tied to the
 //                          server's IP, so the browser cannot fetch them).
 // GET /status?id=...    -> progress of a /merged job: state, pct, size, error.
+//                          a job that cannot start without a human (a bot
+//                          check, a sign-in) pauses as needs_human with a
+//                          small /view instead of failing.
 // GET /merged?id=...    -> serves the merged file with Range support once the
 //                          job is ready (waits for it if it is still running).
+// GET /run?q=...        -> the automatic pipeline: a search query or a link,
+//                          sources searched, best link picked, resolved to a
+//                          byte-confirmed direct URL, download started. It
+//                          pauses only on a human challenge (needs_human +
+//                          /view) and resumes on /run/answer. /run?id reports
+//                          the state, /run/retry retries after an interactive
+//                          widget was solved on the real page.
+// GET /view?id=...      -> the small view for the one human step: a typed
+//                          CAPTCHA image (served through /challenge) or the
+//                          reason a bot-checked download is waiting.
+// GET /challenge?id=... -> the saved challenge image, fetched server-side with
+//                          the page's own cookies.
 // GET /resolve?url=...  also understands file-host download pages
 //                          (filekeeper.net): the page is read, its token is
 //                          posted back as the page's own button does, and the
@@ -41,6 +56,10 @@ const FORMATS = [
   "b[protocol=https]/b",
 ];
 const JOB_TTL_MS = 3 * 3600 * 1000;
+// Test hook (PETROS_NO_NET=1): every external search source (the web engines,
+// archive.org, Firecrawl) answers empty, so the pipeline's behaviour is driven
+// only by what the test's own mock servers serve.
+const NO_NET = process.env.PETROS_NO_NET === "1";
 
 const jobs = new Map();
 
@@ -148,6 +167,20 @@ function startJob(source, title) {
         return job;
       }
       error = result.error;
+      // A download that cannot start without a human (a bot check, a sign-in,
+      // an age gate) is not an error: the job pauses and serves a small view
+      // instead of burning the remaining format attempts on the same wall.
+      if (/(sign in|confirm|not a bot|bot verification|captcha|login|age)/i.test(error)) {
+        job.state = "needs_human";
+        job.error = error;
+        job.human = {
+          reason: error,
+          target: source,
+          view: "/petros-download/api/view?id=" + job.id,
+        };
+        for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+        return job;
+      }
       for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
     }
     job.state = "error";
@@ -225,6 +258,10 @@ setInterval(() => {
     if (job.createdAt > cutoff || job.state === "running") continue;
     jobs.delete(id);
     fs.rmSync(jobDir(id), { recursive: true, force: true });
+  }
+  for (const [id, run] of runs) {
+    if (run.createdAt > cutoff || run.state === "running") continue;
+    runs.delete(id);
   }
 }, 15 * 60 * 1000).unref();
 
@@ -459,10 +496,12 @@ function findFormTokens(html) {
   return { attrs, inputs };
 }
 
-async function tryGenericForm(target, html, cookies) {
+async function tryGenericForm(target, html, cookies, extra) {
   const { attrs, inputs } = findFormTokens(html);
   const fields = new URLSearchParams();
   for (const [name, value] of Object.entries(inputs)) fields.set(name, value);
+  // A human's answer to a challenge, filled in by /run/answer.
+  for (const [name, value] of Object.entries(extra || {})) if (value !== "") fields.set(name, value);
   if (!fields.has("op")) fields.set("op", "download2");
   if (!fields.has("down_direct")) fields.set("down_direct", "1");
   if (!fields.has("id")) {
@@ -910,6 +949,43 @@ async function resolveKnownHost(target) {
   return direct ? { url: direct, filename: nameFromDirect(direct, "") } : null;
 }
 
+// The one step no automation can do for the visitor: a page that answers its
+// real link only after a human challenge (a typed CAPTCHA, an interactive
+// reCAPTCHA/hCaptcha widget, a bot check). The pipeline stops there, serves a
+// small /view with the challenge, and continues automatically once /run/answer
+// brings the answer — everything before and after the challenge stays automatic.
+function findCaptcha(html) {
+  for (const form of html.match(/<form\b[\s\S]*?<\/form>/gi) || []) {
+    const input = (form.match(/<input\b[^>]*>/gi) || []).find((tag) =>
+      /name\s*=\s*["']?[^"'>\s]*captcha/i.test(tag),
+    );
+    if (!input) continue;
+    const imgTag = (form.match(/<img\b[^>]*>/gi) || []).find((tag) => /captcha|code|challenge|secure/i.test(tag));
+    const script = (form.match(/<script\b[^>]*src=["']([^"']+)["']/i) || [])[1] || "";
+    return {
+      name: attrOf(input, "name") || "captcha",
+      img: imgTag ? attrOf(imgTag, "src") : "",
+      widget: /recaptcha|hcaptcha|turnstile/i.test(script)
+        ? /hcaptcha/i.test(script)
+          ? "hcaptcha"
+          : /turnstile/i.test(script)
+            ? "turnstile"
+            : "recaptcha"
+        : "",
+    };
+  }
+  return null;
+}
+
+// Thrown with the full page context kept alive, so the run can serve the
+// challenge to the visitor and resume the same attempt with their answer.
+class HumanNeededError extends Error {
+  constructor(context) {
+    super("this page answers its link only after a human challenge");
+    this.human = context;
+  }
+}
+
 async function resolveDownloadPage(target, forceAi) {
   // A file URL, or a share link that redirects straight to its file, answers
   // with bytes on the first ranged request and needs no page work at all.
@@ -944,6 +1020,22 @@ async function resolveDownloadPage(target, forceAi) {
     }
     const generic = await validate(await tryGenericForm(target, html, ctx.cookies));
     if (generic) return fileResult(generic, fileName);
+  }
+  // Both the learned rule and the generic form missed and the page carries a
+  // challenge: a plan written by AI cannot answer it either, so the human does.
+  const challenge = findCaptcha(html);
+  if (challenge && !forceAi) {
+    try {
+      const planned = await askAiPlan(target, html);
+      if (planned.mode !== "none") {
+        const planned2 = await validate(await sendPlan(planned, ctx));
+        if (planned2) {
+          learnRule(ctx, planned);
+          return fileResult(planned2, fileName);
+        }
+      }
+    } catch {}
+    throw new HumanNeededError({ target, html, cookies: ctx.cookies, challenge });
   }
   const plan = await askAiPlan(target, html);
   const mode = String(plan.mode || "").toLowerCase();
@@ -1041,6 +1133,9 @@ async function resolveAny(target, wantAi) {
   } catch (error) {
     pageError = error;
   }
+  // A challenge is never worked around: yt-dlp answering the same host would
+  // not pass it either, so the run pauses for the visitor right here.
+  if (pageError && pageError.human) throw pageError;
   if (!wantAi) {
     try {
       return await resolveWithYtdlp(target, 45000);
@@ -1453,6 +1548,7 @@ function archiveDocScore(doc, words) {
 }
 
 async function archiveSearch(query, limit) {
+  if (NO_NET) return [];
   const target =
     "https://archive.org/advancedsearch.php?q=" +
     encodeURIComponent(query) +
@@ -1723,6 +1819,7 @@ async function searchPage(target) {
 }
 
 async function webSearch(query, limit, only) {
+  if (NO_NET) return [];
   const results = [];
   const seen = new Set();
   // Bing and Yahoo answer from the server's region; Mojeek and the DuckDuckGo
@@ -1773,7 +1870,7 @@ async function webSearch(query, limit, only) {
 }
 
 async function firecrawlSearch(query, limit) {
-  if (!FIRECRAWL_KEY) return [];
+  if (!FIRECRAWL_KEY || NO_NET) return [];
   try {
     const response = await request("https://api.firecrawl.dev/v1/search", {
       method: "POST",
@@ -2065,7 +2162,7 @@ async function deepResearch(query, options = {}) {
   const breadth = Math.max(1, Math.min(8, Number(options.breadth) || 4));
   const depth = Math.max(0, Math.min(3, Number(options.depth) || 1));
   const startedAt = Date.now();
-  const deadline = startedAt + RESEARCH_DEADLINE_MS;
+  const deadline = startedAt + (Number(options.deadline) || RESEARCH_DEADLINE_MS);
   const words = researchWords(query);
   const exts = wantedExts(query);
   const candidates = new Map();
@@ -2273,6 +2370,276 @@ async function deepResearch(query, options = {}) {
   };
 }
 
+// --------------------------------------------------------------------- runs
+// One run is the whole chain the visitor used to drive by hand, now automatic:
+// a query (or a link) comes in, the sources are searched, the best candidate is
+// picked, resolved to a real, byte-confirmed direct URL, and the download is
+// started. Every step runs by itself in the background; the run pauses only on
+// a human challenge (serving the small /view) and resumes on /run/answer.
+const runs = new Map();
+
+function sendHtml(res, code, body) {
+  res.writeHead(code, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
+  res.end(body);
+}
+
+const esc = (text) =>
+  String(text || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// yt-dlp's own search ("ytsearchN:…") finds video pages without any search
+// engine: for a film, a song or an episode this is usually the best link, and
+// resolving it starts the server-side download.
+function ytdlpSearch(query, limit = 5, timeoutMs = 45000) {
+  return new Promise((resolve) => {
+    execFile(
+      YTDLP,
+      ["-J", "--no-playlist", "--no-warnings", "--flat-playlist", "ytsearch" + limit + ":" + query],
+      { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout) => {
+        if (error) return resolve([]);
+        let info;
+        try {
+          info = JSON.parse(stdout);
+        } catch {
+          return resolve([]);
+        }
+        const entries = Array.isArray(info && info.entries) ? info.entries : info && info._type !== "playlist" ? [info] : [];
+        resolve(
+          entries
+            .map((entry) => ({
+              url: String(
+                (entry && (entry.webpage_url || entry.url)) ||
+                  (entry && entry.id ? "https://www.youtube.com/watch?v=" + entry.id : ""),
+              ),
+              title: String((entry && entry.title) || ""),
+              views: Number(entry && entry.view_count) || 0,
+            }))
+            .filter((entry) => /^https?:\/\//i.test(entry.url))
+            .slice(0, limit),
+        );
+      },
+    );
+  });
+}
+
+function runSnapshot(run) {
+  return {
+    id: run.id,
+    query: run.query.slice(0, 200),
+    state: run.state,
+    steps: run.steps.slice(-10),
+    view: run.view || "",
+    reason: run.reason || "",
+    result: run.result || null,
+    error: run.error || "",
+  };
+}
+
+function runFinishWithDirect(run, media, source) {
+  if (media.status) {
+    // A yt-dlp job: the server itself is downloading and merging right now.
+    run.result = { kind: "video", url: media.url, status: media.status, filename: media.filename || "", source: source.slice(0, 160) };
+  } else {
+    run.result = { kind: "file", url: media.url, direct: media.direct || "", filename: media.filename || "", source: source.slice(0, 160) };
+  }
+  run.state = "started";
+  run.steps.push("download started: " + (run.result.filename || "file"));
+}
+
+function pauseForHuman(run, human) {
+  run.challenge = human;
+  run.state = "needs_human";
+  run.view = "/petros-download/api/view?id=" + run.id;
+  run.reason = (human.challenge && (human.challenge.widget || human.challenge.name)) || "";
+  run.steps.push("waiting for a human: " + (run.reason || "challenge"));
+}
+
+async function resolveTarget(run, target) {
+  run.steps.push("resolving " + target.replace(/^https?:\/\//, "").slice(0, 100));
+  const media = await resolveAny(target, false);
+  return runFinishWithDirect(run, media, target);
+}
+
+async function searchTarget(run, query) {
+  run.steps.push("searching: " + query.slice(0, 80));
+  const exts = wantedExts(query);
+  const words = researchWords(query);
+  let best = null;
+  try {
+    // The same sources deep research uses (fmhy, archive.org, the web), one
+    // round, capped short so a visitor is not left waiting.
+    const research = await deepResearch(query, {
+      breadth: 2,
+      depth: 0,
+      deadline: Number(process.env.PETROS_RUN_DEADLINE_MS) || 30000,
+    });
+    const ranked = (research.results || []).filter((row) => row.direct).sort((a, b) => b.score - a.score);
+    best = ranked[0] || null;
+  } catch {}
+  if (best) {
+    run.steps.push("best link: " + String(best.name || best.title || "").slice(0, 80));
+    const direct = (await probeDirect(best.direct)) || best.direct;
+    return runFinishWithDirect(run, fileResult(direct, best.name || best.title || "download"), best.host || "search");
+  }
+  // No file in the archives or the web: the video sites through yt-dlp.
+  run.steps.push("no file found, searching video pages");
+  const entries = await ytdlpSearch(query, 5);
+  if (!entries.length) {
+    run.state = "error";
+    run.error = "nothing found for this search";
+    return;
+  }
+  const ranked = entries
+    .map((entry) => ({
+      entry,
+      score: scoreCandidate({ title: entry.title, name: entry.title, size: 0, host: "youtube.com", downloads: entry.views }, words, exts),
+    }))
+    .sort((a, b) => b.score - a.score);
+  run.steps.push("best video: " + ranked[0].entry.title.slice(0, 80));
+  let lastError = null;
+  for (const { entry } of ranked.slice(0, 3)) {
+    try {
+      const media = await resolveWithYtdlp(entry.url);
+      return runFinishWithDirect(run, media, entry.url);
+    } catch (error) {
+      lastError = error;
+      if (error && error.human) break;
+    }
+  }
+  run.state = "error";
+  run.error = String((lastError && lastError.message) || lastError || "yt-dlp found nothing downloadable");
+}
+
+function runStart(query) {
+  const id = crypto.randomBytes(8).toString("hex");
+  const run = { id, query, state: "running", steps: [], createdAt: Date.now() };
+  runs.set(id, run);
+  run.promise = (async () => {
+    try {
+      if (/^https?:\/\//i.test(query)) await resolveTarget(run, query);
+      else await searchTarget(run, query);
+    } catch (error) {
+      if (error && error.human) pauseForHuman(run, error.human);
+      else {
+        run.state = "error";
+        run.error = String(error.message || error).slice(0, 300);
+      }
+    }
+    return run;
+  })();
+  return run;
+}
+
+// The visitor's answer arrives: the saved page attempt is replayed with the
+// challenge fields filled in, and the run continues automatically.
+async function runAnswer(run, answer) {
+  const ctx = run.challenge;
+  if (!ctx || run.state !== "needs_human") return runSnapshot(run);
+  run.steps.push("human answered the challenge, continuing");
+  const fields = {};
+  const name = ctx.challenge.name || "captcha";
+  for (const candidate of [name, name === "captcha" ? "captcha_code" : "captcha"]) fields[candidate] = answer;
+  try {
+    const posted = await tryGenericForm(ctx.target, ctx.html, ctx.cookies, fields);
+    const direct = await probeDirect(posted);
+    if (direct) {
+      run.challenge = null;
+      run.view = "";
+      run.reason = "";
+      return runFinishWithDirect(run, fileResult(direct, fileNameFromPage(ctx.html, ctx.target)), ctx.target);
+    }
+    run.state = "error";
+    run.error = "the challenge answer was not accepted";
+    run.steps.push("the host did not accept the answer");
+  } catch (error) {
+    run.state = "error";
+    run.error = String(error.message || error).slice(0, 300);
+  }
+  return runSnapshot(run);
+}
+
+// A run paused on an interactive widget (reCAPTCHA and friends) cannot be
+// answered by typing: the visitor solves it on the real page and retries, and
+// the run starts over from the resolve step.
+async function runRetry(run) {
+  if (run.state !== "needs_human") return runSnapshot(run);
+  run.challenge = null;
+  run.view = "";
+  run.reason = "";
+  run.state = "running";
+  run.promise = (async () => {
+    try {
+      if (/^https?:\/\//i.test(run.query)) await resolveTarget(run, run.query);
+      else await searchTarget(run, run.query);
+    } catch (error) {
+      if (error && error.human) pauseForHuman(run, error.human);
+      else {
+        run.state = "error";
+        run.error = String(error.message || error).slice(0, 300);
+      }
+    }
+    return run;
+  })();
+  return run;
+}
+
+function runViewHtml(run) {
+  const isJob = !run.query && run.human;
+  const challenge = run.challenge && run.challenge.challenge;
+  const img = challenge && challenge.img ? "/petros-download/api/challenge?id=" + run.id : "";
+  const target = (run.challenge && run.challenge.target) || (run.human && run.human.target) || "";
+  const reason = (run.human && run.human.reason) || run.reason || "";
+  const poll = isJob ? API_BASE + "/status?id=" + run.id : API_BASE + "/run?id=" + run.id;
+  const title = isJob ? "یک مرحله دستی لازم است" : challenge ? "یک کد امنیتی لازم است" : "ادامه دانلود";
+  const note =
+    challenge && challenge.widget
+      ? "این صفحه یک کپچای تعاملی دارد (" + challenge.widget + "). لینک صفحه را باز کنید، چالش را کامل کنید و «تلاش دوباره» را بزنید."
+      : img
+        ? "کد امنیتی تصویر را وارد کنید — باقی مراحل خودکار ادامه پیدا می‌کند."
+        : reason
+          ? "دریافت بدون ورود ممکن نشد: " + esc(reason).slice(0, 200)
+          : "باقی مراحل خودکار ادامه پیدا می‌کند.";
+  return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+<style>body{margin:0;min-height:100svh;display:grid;place-items:center;background:#03050a;color:#e9f2ff;
+font-family:-apple-system,BlinkMacSystemFont,Tahoma,Vazirmatn,sans-serif;font-size:14px;line-height:1.6}
+main{max-width:340px;width:100%;padding:20px;box-sizing:border-box}h1{font-size:17px;margin:0 0 8px}
+p{color:#8ba3c7;margin:0 0 14px}img{max-width:100%;border-radius:10px;background:#fff;display:block;margin:0 0 10px}
+input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid rgba(130,180,255,.25);
+background:#0a1220;color:#e9f2ff;font:inherit;margin:0 0 10px}button{width:100%;padding:10px;border-radius:10px;border:0;
+background:#39e4ff;color:#04121a;font:inherit;font-weight:700;cursor:pointer;margin:0 0 8px}
+a{color:#39e4ff}small{color:#8ba3c7}</style></head><body><main>
+<h1>${title}</h1><p>${note}</p>
+${img ? `<img src="${img}" alt="کد امنیتی">` : ""}
+${challenge && !challenge.widget ? `<input id="answer" autocomplete="off" placeholder="کد امنیتی"><button id="go">ادامه</button>` : ""}
+${!isJob && challenge ? `<button id="retry">تلاش دوباره</button>` : ""}
+${target ? `<p><a href="${esc(target)}" target="_blank" rel="noreferrer">باز کردن صفحه اصلی</a></p>` : ""}
+<small id="state">در انتظار…</small>
+<script>
+(async function poll(){
+  try{
+    const r=await fetch("${poll}");const j=await r.json();
+    const s=document.getElementById("state");
+    if(j.state==="needs_human"){setTimeout(poll,2000);return;}
+    if(j.state==="ready"){s.innerHTML="فایل آماده است ✔";const a=document.createElement("a");a.href="${API_BASE}/merged?id=${run.id}";a.textContent="دانلود فایل";a.target="_blank";a.style.display="block";a.style.marginTop="6px";s.appendChild(a);return;}
+    if(j.state==="started"){
+      const out=(j.result&&j.result.status)||j.result&&j.result.url||"";
+      s.innerHTML="دانلود آغاز شد ✔ "+(j.result&&j.result.filename?esc(j.result.filename):"");
+      if(out){const a=document.createElement("a");a.href=out;a.textContent="پیگیری / فایل";a.target="_blank";
+        a.style.display="block";a.style.marginTop="6px";s.appendChild(a);}
+      return;
+    }
+    if(j.state==="error"){s.textContent="خطا: "+(j.error||"ناموفق");return;}
+    s.textContent="در حال اجرا…";setTimeout(poll,2000);
+  }catch(e){setTimeout(poll,2000);}
+})();
+${!isJob && challenge && !challenge.widget ? `document.getElementById("go").onclick=async()=>{await fetch("${API_BASE}/run/answer?id=${run.id}&answer="+encodeURIComponent(document.getElementById("answer").value));};` : ""}
+${!isJob && challenge ? `const r=document.getElementById("retry");if(r)r.onclick=async()=>{await fetch("${API_BASE}/run/retry?id=${run.id}");};` : ""}
+</script></main></body></html>`;
+}
+
+const API_BASE = "/petros-download/api";
+
 http
   .createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
@@ -2282,7 +2649,77 @@ http
     if (url.pathname === "/status") {
       const job = jobs.get(url.searchParams.get("id") || "");
       if (!job) return send(res, 404, { state: "missing", error: "unknown job" });
-      return send(res, 200, { state: job.state, pct: job.pct, size: job.size, error: job.error });
+      return send(res, 200, {
+        state: job.state,
+        pct: job.pct,
+        size: job.size,
+        error: job.error,
+        human: job.human || null,
+      });
+    }
+    if (url.pathname === "/run") {
+      if (url.searchParams.has("id")) {
+        const run = runs.get(url.searchParams.get("id") || "");
+        if (!run) return send(res, 404, { state: "missing", error: "unknown run" });
+        return send(res, 200, runSnapshot(run));
+      }
+      const query = String(url.searchParams.get("q") || "").trim();
+      if (!query) return send(res, 400, { error: "q required" });
+      if (query.length > 300) return send(res, 400, { error: "q too long" });
+      if (!/^https?:\/\//i.test(query) && query.length < 2) return send(res, 400, { error: "q too short" });
+      const run = runStart(query);
+      return send(res, 200, runSnapshot(run));
+    }
+    if (url.pathname === "/run/answer") {
+      const run = runs.get(url.searchParams.get("id") || "");
+      if (!run) return send(res, 404, { error: "unknown run" });
+      const answer = String(url.searchParams.get("answer") || "").trim();
+      if (!answer) return send(res, 400, { error: "answer required" });
+      return runAnswer(run, answer.slice(0, 120)).then((snapshot) => send(res, 200, snapshot));
+    }
+    if (url.pathname === "/run/retry") {
+      const run = runs.get(url.searchParams.get("id") || "");
+      if (!run) return send(res, 404, { error: "unknown run" });
+      return runRetry(run).then((snapshot) => send(res, 200, snapshot));
+    }
+    if (url.pathname === "/view") {
+      const id = url.searchParams.get("id") || "";
+      const run = runs.get(id);
+      if (run) return sendHtml(res, 200, runViewHtml(run));
+      const job = jobs.get(id);
+      if (job) return sendHtml(res, 200, runViewHtml({ id: job.id, query: "", state: "needs_human", steps: [], human: job.human }));
+      return sendHtml(res, 404, "<!doctype html><meta charset='utf-8'>run not found");
+    }
+    if (url.pathname === "/challenge") {
+      const run = runs.get(url.searchParams.get("id") || "");
+      const src = run && run.challenge && run.challenge.challenge && run.challenge.challenge.img;
+      if (!run || !src) return send(res, 404, { error: "no challenge" });
+      let img = "";
+      try {
+        img = new URL(src, run.challenge.target).toString();
+      } catch {}
+      if (!/^https?:\/\//i.test(img)) return send(res, 404, { error: "no challenge image" });
+      const client = new URL(img).protocol === "http:" ? http : https;
+      const upstream = client.get(
+        img,
+        {
+          headers: {
+            "User-Agent": BROWSER_UA,
+            ...(run.challenge.cookies ? { Cookie: run.challenge.cookies } : {}),
+            Referer: run.challenge.target,
+          },
+        },
+        (response) => {
+          res.writeHead(response.statusCode || 200, {
+            "Content-Type": response.headers["content-type"] || "image/png",
+            "Cache-Control": "no-store",
+            "Access-Control-Allow-Origin": "*",
+          });
+          response.pipe(res);
+        },
+      );
+      upstream.on("error", () => send(res, 502, { error: "challenge image unreachable" }));
+      return;
     }
     if (url.pathname === "/merged") {
       const job = jobs.get(url.searchParams.get("id") || "");
