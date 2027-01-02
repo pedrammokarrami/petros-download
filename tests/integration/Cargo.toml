@@ -16,6 +16,8 @@ reqwest = { workspace = true, features = ["json"] }
 serde_json.workspace = true
 ude-sdk = { path = "../../sdk/rust" }
 ude-engine = { path = "../../core/engine" }
+ude-protocols = { path = "../../core/protocols" }
+ude-net = { path = "../../core/networking" }
 ude-integrity = { path = "../../core/integrity" }
 ude-security = { path = "../../core/security" }
 ude-storage = { path = "../../core/storage" }

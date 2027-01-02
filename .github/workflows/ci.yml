@@ -80,6 +80,24 @@ jobs:
           echo "engine rlib bytes: $(stat -c%s target/release/libude_engine*.rlib | head -n1)"
           cargo tree -p ude-engine --depth 2 || true
 
+  media:
+    name: real yt-dlp + ffmpeg (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install yt-dlp and FFmpeg with the project setup script
+        run: sh tools/install-ytdlp.sh --yes
+
+      - name: Run the media adapter tests against the real tools
+        run: cargo test -p ude-integration-tests --test media --test media_merge --test media_detect
+
   scripts:
     name: browser extension and JavaScript SDK checks
     runs-on: ubuntu-latest
@@ -105,6 +123,25 @@ jobs:
         run: |
           node --test browser/test/api.test.mjs
           node --test sdk/typescript/test/sdk.test.mjs
+
+  resolver:
+    name: download resolver pipeline (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Syntax check the resolver and its test
+        run: |
+          node --check deploy/petros-download-resolver.js
+          node --check deploy/test-resolver.js
+
+      - name: Run the resolver pipeline end-to-end tests
+        run: node deploy/test-resolver.js
 
   benchmark:
     name: benchmark harness (${{ matrix.os }})

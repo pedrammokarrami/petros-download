@@ -28,10 +28,11 @@ extension, MCP) is planned, not built — see [Roadmap](#roadmap-and-what-is-not
 | Priority scheduler + concurrency cap + global bandwidth limit | working | `core/engine` |
 | SSRF / private-network / path-traversal / hostile filename protection | working | `core/security` |
 | HLS (`.m3u8`) and MPEG-DASH (`.mpd`) playlists downloaded into one file | working | `core/protocols/src/streaming.rs` |
+| Optional media pages (YouTube and hundreds of other sites) through an external yt-dlp, split streams merged with FFmpeg | working (needs yt-dlp installed; `sh tools/install-ytdlp.sh`) | `core/protocols/src/media.rs` |
 | Optional loopback local service (HTTP + WebSocket events, bearer token) | working | `integrations/local-service` |
 | Optional MCP server (stdio JSON-RPC) for AI agents | working | `integrations/mcp` |
 | Rust SDK + CLI + third-party embedding example | working | `sdk/rust`, `integrations/cli` |
-| Desktop UI, mobile apps, TypeScript/Swift/Kotlin SDKs, FTP/SFTP/BitTorrent/HLS/DASH, yt-dlp, MCP, browser extension | **not built yet** | see roadmap |
+| Desktop UI, mobile apps, TypeScript/Swift/Kotlin SDKs, FTP/SFTP/BitTorrent, MCP, browser extension | **not built yet** | see roadmap |
 
 ## Quick start
 
@@ -44,6 +45,10 @@ cargo test --workspace
 cargo run -p ude-cli -- download https://example.com/file.zip --dir ./out --connections 4
 cargo run -p ude-cli -- list
 cargo run -p ude-cli -- verify ./out/file.zip --sha256 <hex>
+
+# optional media extraction (YouTube and other video pages): installs yt-dlp
+# and FFmpeg, the engine uses them automatically when they are on PATH
+sh tools/install-ytdlp.sh
 
 # embed the engine in another Rust program (no UI, no daemon)
 cargo run -p ude-sdk --example embed_app -- https://example.com/file.zip ./out
@@ -115,8 +120,8 @@ checksum was given — verified. See [docs/ADR-0001-architecture.md](docs/ADR-00
 Delivered: Phase 0 and the Phase 1 HTTP slice listed above. The rest is sequenced as
 roadmap tickets in the app that hosts this project: desktop Tauri application, TypeScript /
 Swift / Kotlin / Flutter / C++ bindings, Android and iOS apps, BitTorrent and magnet links,
-HLS/DASH, yt-dlp + FFmpeg media extraction, FTP/SFTP/WebDAV, browser extension, MCP server,
-local service, benchmarks and packaging.
+HLS/DASH, FTP/SFTP/WebDAV, browser extension, MCP server, local service, benchmarks and
+packaging.
 
 Nothing is labelled supported until its integration test passes in CI.
 
