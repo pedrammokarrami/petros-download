@@ -1156,7 +1156,7 @@ async function resolveAny(target, wantAi) {
 // without it. Setting FIRECRAWL_KEY adds Firecrawl's search as a source.
 const RESEARCH_DEADLINE_MS = Number(process.env.PETROS_RESEARCH_DEADLINE_MS || 70000);
 const FIRECRAWL_KEY = process.env.FIRECRAWL_KEY || process.env.FIRECRAWL_API_KEY || "";
-const FILE_EXT = /\.(zip|rar|7z|tar|gz|bz2|xz|zst|iso|img|apk|exe|msi|deb|rpm|dmg|ipa|mp4|mkv|avi|mov|webm|mp3|flac|wav|ogg|m4a|pdf|epub|mobi|cbz|cbr|bin|torrent)$/i;
+const FILE_EXT = /\.(zip|rar|7z|tar|gz|bz2|xz|zst|iso|img|apk|exe|msi|deb|rpm|dmg|ipa|mp4|mkv|avi|mov|webm|mp3|flac|wav|ogg|m4a|pdf|epub|mobi|cbz|cbr|bin|pkg|nsp|xci|vpk|torrent)$/i;
 const RESEARCH_STOP = new Set([
   "the", "and", "for", "with", "from", "that", "this", "are", "was", "not", "you", "all", "http", "https",
   "www", "com", "download", "free", "best", "full", "file", "files", "دارد", "برای", "این", "آن", "یک", "از",
@@ -1394,7 +1394,7 @@ function wantedExts(query) {
   const q = String(query || "").toLowerCase();
   const groups = [
     [FILM_QUERY, ["mp4", "mkv", "avi", "mov", "webm"]],
-    [/(game|rom|playstation|xbox|nintendo|steam|repack|\bgta\b|\biso\b|ps[1-5]\b|switch|sega|atari|emulator|بازی)/i, ["iso", "zip", "rar", "7z", "bin", "chd"]],
+    [/(game|rom|playstation|xbox|nintendo|steam|repack|\bgta\b|\biso\b|ps[1-5]\b|switch|sega|atari|emulator|بازی)/i, ["iso", "zip", "rar", "7z", "bin", "chd", "pkg", "nsp", "xci", "vpk"]],
     [/(book|ebook|pdf|manual|magazine|کتاب|مجله|راهنما)/, ["pdf", "epub", "mobi", "cbz", "cbr"]],
     [/(music|song|album|soundtrack|آهنگ|موسیقی|آلبوم)/, ["mp3", "flac", "wav", "ogg", "m4a"]],
     [/(app|software|program|installer|apk|برنامه|نرم.?افزار)/, ["apk", "exe", "msi", "dmg", "deb", "rpm", "zip"]],
@@ -2202,6 +2202,49 @@ function engineResolve(target) {
   });
 }
 
+// Console catalogs (pspkg.com and friends) do not surface through the search
+// engines' plain queries: the AI names the catalog PRODUCT pages that would
+// carry the request's files, each page is fetched once to prove it exists, and
+// the pages are then harvested like any download site's. What comes back goes
+// to the page as hint cards too, so a browser check on the catalog is still
+// visible to the visitor (and is solved through the run chain's small view).
+async function catalogSites(query) {
+  const text = await askAiText(
+    "You find console game catalog pages that host downloadable game files. Answer with JSON only.",
+    "The visitor wants files for: <request>" + query + "</request>\n" +
+      "Name at most 4 catalog PRODUCT pages (the page of the game itself, not a search or home page) on console catalogs such as pspkg.com and similar PS5/PS4/PS3/Switch/Xbox PKG, ISO and NSP catalogs, that would list the files for this request. Only pages you are confident exist.\n" +
+      'Answer with a JSON array of {"title": "<page title>", "url": "https://..."} only.',
+    9000,
+    500,
+  );
+  const match = /\[[\s\S]*\]/.exec(text || "");
+  if (!match) return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(match[0]);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out = [];
+  for (const row of parsed.slice(0, 4)) {
+    const url = String((row && row.url) || "");
+    if (!/^https?:\/\//i.test(url)) continue;
+    try {
+      const page = await withTimeout(
+        request(url, { headers: { "User-Agent": BROWSER_UA, Accept: "text/html" } }),
+        8000,
+        null,
+      );
+      if (!page || page.status !== 200 || !page.body || !/<html/i.test(page.body)) continue;
+      const title = String((row && row.title) || "").slice(0, 120) || new URL(url).hostname.replace(/^www\./, "");
+      out.push({ title, url, site: new URL(url).hostname.replace(/^www\./, "") });
+    } catch {}
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
 async function deepResearch(query, options = {}) {
   const breadth = Math.max(1, Math.min(8, Number(options.breadth) || 4));
   const depth = Math.max(0, Math.min(3, Number(options.depth) || 1));
@@ -2331,6 +2374,24 @@ async function deepResearch(query, options = {}) {
     if (!queries.length) break;
   }
 
+  // The catalogs join when the sources came back weak: no candidate that is
+  // both heavy and named like the request means the real files live on a
+  // console catalog the engines did not surface. Their pages are opened and
+  // harvested, and the pages themselves travel to the page as hint cards.
+  const consoleIntent = exts.has("iso") || /\bps[1-5]\b|switch|xbox|nintendo|\bpkg\b|\bnsp\b|\bxci\b/i.test(query);
+  const strongCount = best(8).filter(
+    (item) => item.size > 100 * 1024 * 1024 && words.some((word) => String(item.name || "").toLowerCase().includes(word)),
+  ).length;
+  let catalogHints = [];
+  if (consoleIntent && strongCount < 2 && Date.now() < deadline) {
+    catalogHints = await catalogSites(query);
+    for (const hint of catalogHints) {
+      if (Date.now() > deadline) break;
+      used.pages += 1;
+      for (const fromPage of await fileLinksFromPage(hint.url, hint.title, words, exts, crawl)) add(fromPage);
+    }
+  }
+
   const shortlist = best(16);
   const ordered = [];
   const rank = await withTimeout(rankWithAi(query, shortlist), 9000, null);
@@ -2411,6 +2472,11 @@ async function deepResearch(query, options = {}) {
     },
     took: Date.now() - startedAt,
     results,
+    // Console catalog pages the AI named for the request (each one fetched and
+    // proven to exist): the page shows them as hint cards, and their chain
+    // solves a browser check with its small view instead of the visitor.
+    agent: catalogHints.length > 0,
+    sites: catalogHints.map((hint) => ({ title: hint.title, url: hint.url, site: hint.site })),
   };
 }
 

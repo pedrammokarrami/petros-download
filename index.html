@@ -6399,7 +6399,14 @@ async function runDeepResearch() {
     });
     deepState.results = payload && Array.isArray(payload.results) ? payload.results : [];
     deepState.sites = payload && Array.isArray(payload.sites) ? payload.sites : [];
-    if (deepState.results.length) {
+    // A result only counts as an answer when it is both heavy and named like
+    // the request: a pile of small torrents and title-only archive matches is
+    // not the file the visitor asked for, and the chain should keep looking.
+    const words = query.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+    const strong = deepState.results.some((row) =>
+      (row.size || 0) > 100 * 1024 * 1024 && words.some((w) => String(row.name || '').toLowerCase().includes(w)),
+    );
+    if (deepState.results.length && strong) {
       if (status) {
         if (payload && payload.error) status.textContent = String(payload.error);
         else {
@@ -6408,13 +6415,19 @@ async function runDeepResearch() {
         }
       }
     } else {
-      // No file in the hosts: the automatic chain takes over from here — a
-      // catalog page the agent found (its links behind a browser check) is
-      // resolved by the chain itself, with its small view for the human step,
-      // instead of asking the visitor to open the site and paste a link.
+      // No real file in the hosts: the automatic chain takes over. A catalog
+      // page the agent found (its links behind a browser check) is resolved by
+      // the chain itself, with its small view for the human step, instead of
+      // asking the visitor to open the site and paste a link.
       clearInterval(ticker);
       const target = deepState.sites.length && deepState.sites[0].url ? deepState.sites[0].url : query;
-      await runAutomaticChain(target, status, generation);
+      const outcome = await runAutomaticChain(target, status, generation);
+      if ((outcome === 'error' || outcome === 'unavailable') && deepState.sites.length) {
+        // The chain could not pass the catalog's check: the old guidance and
+        // the hint cards stay, so opening the site by hand still works.
+        deepState.asked = query;
+        if (status) status.textContent = outcome === 'unavailable' ? t('deepAutoUnavailable') : t('deepAgentCatalog');
+      }
       if (deepState.sites.length) renderDeep();
       return;
     }
