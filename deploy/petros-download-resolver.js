@@ -1417,6 +1417,10 @@ function isFilmIntent(exts) {
 // that matches the main words.
 function scoreCandidate(candidate, words, exts) {
   const haystack = ((candidate.title || "") + " " + (candidate.name || "")).toLowerCase();
+  // Words match whole tokens, not substrings: "vi" inside "E4RGVI86E2U" or
+  // "nov26" is not the word, and a token read keeps release names honest.
+  const tokens = new Set(haystack.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const tokenLine = " " + [...tokens].join(" ") + " ";
   const ext = ((/\.([a-z0-9]{2,8})$/i.exec(candidate.name || "") || [])[1] || "").toLowerCase();
   const longest = [...words].sort((a, b) => b.length - a.length).slice(0, Math.min(2, words.length));
   const phrase = words.join(" ");
@@ -1429,14 +1433,14 @@ function scoreCandidate(candidate, words, exts) {
   for (const word of words) {
     const weight = word.length >= 4 ? 1 + Math.min(1.5, word.length / 8) : 0.35;
     totalWeight += weight;
-    if (haystack.includes(word)) {
+    if (tokens.has(word)) {
       matchedWeight += weight;
       if (longest.includes(word)) mainMatched += 1;
     }
   }
   let score = totalWeight > 0 ? (matchedWeight / totalWeight) * 60 : 0;
   if (words.length && matchedWeight === totalWeight) score += 10;
-  if (words.length > 1 && haystack.includes(phrase)) score += 25;
+  if (words.length > 1 && tokenLine.includes(" " + phrase + " ")) score += 25;
   else if (words.length === 2) score *= 0.6;
   if (longest.length && mainMatched === 0) score *= 0.45;
   if (ext && exts.has(ext)) score += 18;
@@ -1493,8 +1497,8 @@ function scoreCandidate(candidate, words, exts) {
   // A file whose own name carries none of the request's words matched only
   // through the item's title (an archive.org item with unrelated parts inside):
   // the title alone is not the file, so it is held well below named releases.
-  const nameHaystack = String(candidate.name || "").toLowerCase();
-  if (words.length && !words.some((word) => nameHaystack.includes(word))) score *= 0.45;
+  const nameTokens = new Set(String(candidate.name || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  if (words.length && !words.some((word) => nameTokens.has(word))) score *= 0.45;
   return Math.round(score * 10) / 10;
 }
 
@@ -2375,13 +2379,17 @@ async function deepResearch(query, options = {}) {
   }
 
   // The catalogs join when the sources came back weak: no candidate that is
-  // both heavy and named like the request means the real files live on a
-  // console catalog the engines did not surface. Their pages are opened and
-  // harvested, and the pages themselves travel to the page as hint cards.
+  // both heavy and named like the request (whole words, not substrings) means
+  // the real files live on a console catalog the engines did not surface.
+  // Their pages are opened and harvested, and the pages themselves travel to
+  // the page as hint cards.
   const consoleIntent = exts.has("iso") || /\bps[1-5]\b|switch|xbox|nintendo|\bpkg\b|\bnsp\b|\bxci\b/i.test(query);
-  const strongCount = best(8).filter(
-    (item) => item.size > 100 * 1024 * 1024 && words.some((word) => String(item.name || "").toLowerCase().includes(word)),
-  ).length;
+  const mainWords = [...words].sort((a, b) => b.length - a.length).slice(0, Math.min(2, words.length));
+  const strongCount = best(8).filter((item) => {
+    if (!(item.size > 100 * 1024 * 1024)) return false;
+    const nameTokens = new Set(String(item.name || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+    return mainWords.every((word) => nameTokens.has(word));
+  }).length;
   let catalogHints = [];
   if (consoleIntent && strongCount < 2 && Date.now() < deadline) {
     catalogHints = await catalogSites(query);

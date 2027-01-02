@@ -6400,12 +6400,16 @@ async function runDeepResearch() {
     deepState.results = payload && Array.isArray(payload.results) ? payload.results : [];
     deepState.sites = payload && Array.isArray(payload.sites) ? payload.sites : [];
     // A result only counts as an answer when it is both heavy and named like
-    // the request: a pile of small torrents and title-only archive matches is
-    // not the file the visitor asked for, and the chain should keep looking.
+    // the request — matched whole-word, so "vi" inside "E4RGVI86E2U" or a
+    // November recording does not fake a match. Anything weaker (a pile of
+    // small torrents, title-only archive matches) and the chain keeps looking.
     const words = query.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
-    const strong = deepState.results.some((row) =>
-      (row.size || 0) > 100 * 1024 * 1024 && words.some((w) => String(row.name || '').toLowerCase().includes(w)),
-    );
+    const mainWords = words.length <= 2 ? words : [...words].sort((a, b) => b.length - a.length).slice(0, 2);
+    const strong = deepState.results.some((row) => {
+      if (!((row.size || 0) > 100 * 1024 * 1024)) return false;
+      const nameTokens = String(row.name || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      return mainWords.every((w) => nameTokens.includes(w));
+    });
     if (deepState.results.length && strong) {
       if (status) {
         if (payload && payload.error) status.textContent = String(payload.error);
