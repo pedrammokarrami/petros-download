@@ -6347,7 +6347,21 @@ async function runAutomaticChain(target, status, generation) {
         if (jobId) await watchServerJob(jobId, result.filename, status, generation);
       } else {
         if (status) status.textContent = t('deepAutoReady') + label;
-        startDownload(apiPath(result.url), result.filename || '');
+        // A multi-part game: the run hands back every part resolved to its own
+        // direct link — the whole set joins the download list, not one part.
+        const parts = Array.isArray(result.parts) ? result.parts.filter((p) => p && p.url) : [];
+        if (parts.length > 1) {
+          const [first, ...rest] = parts;
+          startDownload(apiPath(first.url), first.name || result.filename || '');
+          for (const part of rest) {
+            startDownload(apiPath(part.url), part.name || '', {
+              part: true,
+              resolved: { url: part.url, direct: part.direct || '', name: part.name || '', statusUrl: '', mirrors: [], parts: [], region: '' },
+            });
+          }
+        } else {
+          startDownload(apiPath(result.url), result.filename || '');
+        }
       }
       return 'started';
     }

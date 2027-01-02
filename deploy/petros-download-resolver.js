@@ -2015,6 +2015,12 @@ async function candidateFromHit(hit, words, exts) {
     } catch {}
   }
   if (!direct) return null;
+  // A harvested filekeeper link is a token page, not bytes: its builtin
+  // resolver does the token post here, so the candidate is the real file.
+  if (/(^|\.)filekeeper\.net$/.test(host)) {
+    const solved = await withTimeout(resolveFilekeeper(direct).catch(() => null), 25000, null);
+    if (solved && solved.direct) direct = solved.direct;
+  }
   const good = await withTimeout(probeDirect(direct), 9000, "");
   if (!good) return null;
   const name = nameFromDirect(good, "");
@@ -2441,10 +2447,13 @@ async function deepResearch(query, options = {}) {
           expanded.concat(
             fmhySiteQueries(query, 2),
             fmhyIntentHosts(exts, 3).map((host) => "site:" + host + " " + query),
-            ["site:github.com " + query, "site:sourceforge.net " + query, "site:t.me " + query, "site:reddit.com " + query],
+            [
+              "site:github.com " + query, "site:sourceforge.net " + query, "site:t.me " + query, "site:reddit.com " + query,
+              "site:romslab.com " + query, "site:repacklab.com " + query, "site:love-games1.net " + query, "site:prosperopatches.com " + query,
+            ],
           ),
         ),
-      ].slice(0, 16);
+      ].slice(0, 20);
     }
     // A round's queries run a few at a time: the same search in parallel reaches
     // the deadline answers much sooner than one after another.
@@ -2644,7 +2653,16 @@ function runFinishWithDirect(run, media, source) {
     // A yt-dlp job: the server itself is downloading and merging right now.
     run.result = { kind: "video", url: media.url, status: media.status, filename: media.filename || "", source: source.slice(0, 160) };
   } else {
-    run.result = { kind: "file", url: media.url, direct: media.direct || "", filename: media.filename || "", source: source.slice(0, 160) };
+    run.result = {
+      kind: "file",
+      url: media.url,
+      direct: media.direct || "",
+      filename: media.filename || "",
+      source: source.slice(0, 160),
+      // A multi-part game (romslab and friends): every part, resolved to its
+      // own direct link, so the page queues the whole set, not just one part.
+      parts: Array.isArray(media.parts) ? media.parts.filter((part) => part && part.url).slice(0, 24) : [],
+    };
   }
   run.state = "started";
   run.steps.push("download started: " + (run.result.filename || "file"));
@@ -2679,12 +2697,61 @@ async function searchTarget(run, query) {
       deadline: Number(process.env.PETROS_RUN_DEADLINE_MS) || 30000,
     });
     const ranked = (research.results || []).filter((row) => row.direct).sort((a, b) => b.score - a.score);
-    best = ranked[0] || null;
+    // Only a heavy file named like the request counts — whole words, so a
+    // two-letter word inside a random name does not fake the answer.
+    const mainWords = [...words].sort((a, b) => b.length - a.length).slice(0, Math.min(2, words.length));
+    best = ranked.find((row) => {
+      if (!(row.size > 100 * 1024 * 1024)) return false;
+      const nameTokens = new Set(String(row.name || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+      return mainWords.every((word) => nameTokens.has(word));
+    }) || null;
   } catch {}
   if (best) {
     run.steps.push("best link: " + String(best.name || best.title || "").slice(0, 80));
     const direct = (await probeDirect(best.direct)) || best.direct;
     return runFinishWithDirect(run, fileResult(direct, best.name || best.title || "download"), best.host || "search");
+  }
+  // The game catalogs are asked on themselves: romslab and repacklab are
+  // WordPress sites whose search is plain (?s=…), so no search engine sits
+  // between the request and the catalog's own answer. A matching game page is
+  // resolved through its file-host links (filekeeper included), and a
+  // multi-part game returns all its parts at once.
+  const catalogSearches = ["https://romslab.com/?s=", "https://repacklab.com/?s="];
+  for (const catalog of catalogSearches) {
+    const searchPage = await withTimeout(
+      request(catalog + encodeURIComponent(query), { headers: { "User-Agent": BROWSER_UA, Accept: "text/html" } }),
+      9000,
+      null,
+    );
+    if (!searchPage || searchPage.status !== 200 || !searchPage.body) continue;
+    let catalogHost = "";
+    try {
+      catalogHost = new URL(catalog).hostname.toLowerCase();
+    } catch {
+      continue;
+    }
+    const gamePages = [];
+    for (const match of searchPage.body.matchAll(/href="(https?:\/\/[^"]+)"/gi)) {
+      const href = match[1].replace(/&amp;/g, "&");
+      let parsed;
+      try {
+        parsed = new URL(href);
+      } catch {
+        continue;
+      }
+      if (parsed.hostname.toLowerCase() !== catalogHost) continue;
+      if (parsed.pathname === "/" || parsed.pathname.length < 10) continue;
+      if (/\/(category|tag|series|games-index|game-updates|retro-games|emulators|software|community|product|shop|cart|checkout|my-account|author|page|feed)\b/i.test(parsed.pathname)) continue;
+      if (!/\/[a-z0-9][a-z0-9-]{7,}\/?$/i.test(parsed.pathname)) continue;
+      if (!gamePages.includes(parsed.pathname)) gamePages.push(parsed.pathname);
+      if (gamePages.length >= 3) break;
+    }
+    for (const path of gamePages.slice(0, 2)) {
+      run.steps.push("catalog: " + catalogHost + path.slice(0, 60));
+      const resolved = await resolveGameIndexPage("https://" + catalogHost + path).catch(() => null);
+      if (!resolved || resolved.error || !resolved.direct) continue;
+      return runFinishWithDirect(run, resolved, catalogHost);
+    }
   }
   // No file in the archives or the web: the video sites through yt-dlp.
   run.steps.push("no file found, searching video pages");
