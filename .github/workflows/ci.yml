@@ -40,7 +40,7 @@ jobs:
           status=$?
           echo "cargo test exit status: $status"
           echo "=== compile errors ==="
-          grep -E "^error" cargo-test.log | head -n 40
+          grep -E "error(\[|:)" cargo-test.log | head -n 40
           echo "=== failing tests ==="
           grep -E "^test .* FAILED$|^failures:$" cargo-test.log | head -n 60
           echo "=== panic details ==="
