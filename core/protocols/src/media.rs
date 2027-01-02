@@ -140,12 +140,12 @@ impl MediaAdapter {
                 filename: sanitize_filename(&format!("{title}.{ext}")),
             });
         }
-        let (video_link, _) = video_only.ok_or_else(|| {
+        let (_, video_link) = video_only.ok_or_else(|| {
             ProtocolError::UnsupportedResource(
                 "yt-dlp reported no downloadable video format".to_string(),
             )
         })?;
-        let (audio_link, _) = audio_only.ok_or_else(|| {
+        let (_, audio_link) = audio_only.ok_or_else(|| {
             ProtocolError::UnsupportedResource(
                 "yt-dlp reported only a video stream without audio".to_string(),
             )
