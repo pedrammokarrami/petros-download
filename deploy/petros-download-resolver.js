@@ -2444,6 +2444,7 @@ function runFinishWithDirect(run, media, source) {
   }
   run.state = "started";
   run.steps.push("download started: " + (run.result.filename || "file"));
+  return runSnapshot(run);
 }
 
 function pauseForHuman(run, human) {
@@ -2580,7 +2581,7 @@ async function runRetry(run) {
     }
     return run;
   })();
-  return run;
+  return runSnapshot(run);
 }
 
 function runViewHtml(run) {
