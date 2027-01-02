@@ -1446,6 +1446,17 @@ function scoreCandidate(candidate, words, exts) {
   if (gameIntent && /(trailer|teaser|leak|soundtrack|wallpaper|gameplay|walkthrough|review|ost\b|theme|radio|album|benchmark)/i.test(haystack)) score -= 18;
   if (gameIntent && candidate.size > 100 * 1024 * 1024 && ext !== "iso" && /\.(zip|rar|7z)$/i.test(candidate.name || "")) score += 6;
   if (gameIntent && candidate.size > 0 && candidate.size < 1024 * 1024) score -= 12;
+  // The game asked for is heavy: a "gta vi" answered with a 1.9 KB torrent stub
+  // or a 20 KB clip is not the game. Multi-gigabyte answers rise, metadata-sized
+  // files sink, and a .torrent is a pointer to the game, not the game itself.
+  if (gameIntent && candidate.size > 0) {
+    if (candidate.size >= 40 * 1024 * 1024 * 1024) score += 14;
+    else if (candidate.size >= 8 * 1024 * 1024 * 1024) score += 10;
+    else if (candidate.size >= 1024 * 1024 * 1024) score += 6;
+    else if (candidate.size < 10 * 1024 * 1024) score -= 16;
+    else if (candidate.size < 100 * 1024 * 1024) score -= 10;
+  }
+  if (gameIntent && /\.torrent$/i.test(candidate.name || "")) score -= 14;
   // A film asked for is the film in the quality named, not its trailer, not a
   // CAM recording, not a .torrent of it, and not an older film with the same
   // title from another year.
@@ -1479,6 +1490,11 @@ function scoreCandidate(candidate, words, exts) {
   if (candidate.size > 0) score += 2;
   if (/(sample|trailer|screenshot|\.nfo|\.txt|cover)/i.test(candidate.name || "")) score -= 12;
   if (/(^|[/_.-])(part\s*\d+|cd\s*\d+)([/_.-]|$)/i.test(candidate.name || "")) score -= 3;
+  // A file whose own name carries none of the request's words matched only
+  // through the item's title (an archive.org item with unrelated parts inside):
+  // the title alone is not the file, so it is held well below named releases.
+  const nameHaystack = String(candidate.name || "").toLowerCase();
+  if (words.length && !words.some((word) => nameHaystack.includes(word))) score *= 0.45;
   return Math.round(score * 10) / 10;
 }
 
@@ -1934,13 +1950,41 @@ async function candidateFromHit(hit, words, exts) {
 // opened once per research run; the whole crawl is capped so a round stays fast.
 const openedPages = new Set();
 const FILE_HOST_LINK = /(^|\.)(pixeldrain\.com|mediafire\.com|gofile\.io|drive\.google\.com|docs\.google\.com|dropbox\.com|archive\.org|sourceforge\.net|github\.com)$/i;
+// Social posts carry files too — a Telegram channel shares a repack through a
+// file host, a Reddit post links the mirror. Their server-rendered pages are
+// opened and harvested like any download site's.
+const SOCIAL_HOST = /(^|\.)(t\.me|telegram\.me|tx\.me|reddit\.com)$/i;
+
+// Turns a social URL into its server-rendered form: t.me's plain page is a JS
+// app, its /s/<channel> feed carries the posts; reddit answers old.reddit.com
+// with plain HTML.
+function serverRenderedSocial(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (/^(www\.)?(t\.me|telegram\.me|tx\.me)$/.test(host)) {
+    if (parsed.pathname.startsWith("/s/")) return url;
+    return "https://t.me/s/" + parsed.pathname.replace(/^\/+/, "");
+  }
+  if (/(^|\.)reddit\.com$/.test(host) && !host.startsWith("old.")) {
+    return "https://old.reddit.com" + parsed.pathname + parsed.search;
+  }
+  return url;
+}
 
 async function fileLinksFromPage(pageUrl, pageTitle, words, exts, crawl) {
   const out = [];
   if (!pageUrl || openedPages.has(pageUrl)) return out;
   openedPages.add(pageUrl);
+  // Social pages are fetched in their server-rendered form (t.me/s/<channel>,
+  // old.reddit.com) while the harvested links keep pointing at the real hosts.
+  const fetchUrl = serverRenderedSocial(pageUrl);
   const page = await withTimeout(
-    request(pageUrl, { headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml" } }),
+    request(fetchUrl, { headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml" } }),
     9000,
     null,
   );
@@ -2224,7 +2268,7 @@ async function deepResearch(query, options = {}) {
       try {
         host = new URL(hit.url).hostname.toLowerCase().replace(/^www\./, "");
       } catch {}
-      if (host && used.pages < 8 && isFmhyHost(host) && Date.now() < deadline) {
+      if (host && used.pages < 8 && (isFmhyHost(host) || SOCIAL_HOST.test(host)) && Date.now() < deadline) {
         used.pages += 1;
         for (const fromPage of await fileLinksFromPage(hit.url, hit.title, words, exts, crawl)) add(fromPage);
       }
@@ -2264,7 +2308,7 @@ async function deepResearch(query, options = {}) {
           expanded.concat(
             fmhySiteQueries(query, 2),
             fmhyIntentHosts(exts, 3).map((host) => "site:" + host + " " + query),
-            ["site:github.com " + query, "site:sourceforge.net " + query],
+            ["site:github.com " + query, "site:sourceforge.net " + query, "site:t.me " + query, "site:reddit.com " + query],
           ),
         ),
       ].slice(0, 16);
