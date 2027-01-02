@@ -1152,6 +1152,8 @@ async function resolveGameIndexPage(target) {
     const isFileLink = FILE_EXT.test(href.split("?")[0]);
     const isFileHostPage = FILE_HOST_LINK.test(linkHost) || /(^|\.)filekeeper\.net$/.test(linkHost);
     if (!isFileLink && !isFileHostPage) continue;
+    // A bare repository page is not a file — only a release asset link counts.
+    if (/(^|\.)github\.com$/.test(linkHost) && !isFileLink) continue;
     if (!wanted.includes(href)) wanted.push(href);
     if (wanted.length >= 20) break;
   }
@@ -2716,7 +2718,7 @@ async function searchTarget(run, query) {
   // between the request and the catalog's own answer. A matching game page is
   // resolved through its file-host links (filekeeper included), and a
   // multi-part game returns all its parts at once.
-  const catalogSearches = ["https://romslab.com/?s=", "https://repacklab.com/?s="];
+  const catalogSearches = NO_NET ? [] : ["https://romslab.com/?s=", "https://repacklab.com/?s="];
   for (const catalog of catalogSearches) {
     const searchPage = await withTimeout(
       request(catalog + encodeURIComponent(query), { headers: { "User-Agent": BROWSER_UA, Accept: "text/html" } }),
@@ -2741,7 +2743,7 @@ async function searchTarget(run, query) {
       }
       if (parsed.hostname.toLowerCase() !== catalogHost) continue;
       if (parsed.pathname === "/" || parsed.pathname.length < 10) continue;
-      if (/\/(category|tag|series|games-index|game-updates|retro-games|emulators|software|community|product|shop|cart|checkout|my-account|author|page|feed)\b/i.test(parsed.pathname)) continue;
+      if (/\/(category|tag|series|games-index|game-updates|retro-games|emulators|all-emulators|software|community|product|shop|cart|checkout|my-account|author|page|feed|about|contact|privacy|faq|donate|discord|telegram|login|register)\b/i.test(parsed.pathname)) continue;
       if (!/\/[a-z0-9][a-z0-9-]{7,}\/?$/i.test(parsed.pathname)) continue;
       if (!gamePages.includes(parsed.pathname)) gamePages.push(parsed.pathname);
       if (gamePages.length >= 3) break;
