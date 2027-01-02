@@ -119,6 +119,10 @@ jobs:
           node --check browser/shared/popup.js
           node --check sdk/typescript/index.js
 
+      - name: Syntax check the page's inline script
+        run: |
+          node deploy/check-page-script.js
+
       - name: Run the JavaScript tests
         run: |
           node --test browser/test/api.test.mjs

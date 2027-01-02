@@ -1848,6 +1848,17 @@
   }
   .bubble-status[hidden] { display: none; }
 
+  /* The small view the automatic chain opens for its one human step. */
+  .bubble-human {
+    position: absolute; left: 50%; top: 54%; transform: translate(-50%, -50%);
+    width: min(86vw, 360px); max-height: 72svh; z-index: 6; overflow: hidden;
+    border-radius: 22px; border: 1px solid rgba(255, 255, 255, 0.14);
+    -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  }
+  .bubble-human[hidden] { display: none; }
+  .bubble-human iframe { display: block; width: 100%; height: min(64svh, 480px); border: 0; background: transparent; }
+
   .bubble-field {
     position: absolute; inset: 0; z-index: 3; overflow: hidden; touch-action: none;
     padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -3648,6 +3659,11 @@
         <p class="bubble-status" id="deepStatus" hidden></p>
       </div>
       <div class="bubble-modes" id="deepModes" role="listbox" hidden></div>
+      <!-- The automatic chain's only human step, answered inline: the run's own
+           small view (challenge image, answer field, retry) in a glass panel. -->
+      <div class="bubble-human glass" id="deepHuman" hidden>
+        <iframe id="deepHumanFrame" title="Human challenge" referrerpolicy="no-referrer"></iframe>
+      </div>
       <div class="bubble-field" id="deepRows" role="list"></div>
       <p class="bubble-empty" id="deepEmpty" data-i18n="deepEmpty"></p>
     </section>
@@ -3869,6 +3885,9 @@ const STRINGS = {
     deepDepthLabel: 'How deep to search', deepQuick: 'Quick', deepDeep: 'Deep', deepDeeper: 'Deeper',
     deepEmpty: 'Write what you want to find — the research looks through the file hosts for the best matching files.',
     deepSearching: 'Researching the file hosts…', deepWorking: 'Searching the file hosts for real files — this usually takes 20 to 60 seconds.', deepNoResults: 'Nothing downloadable found for that request.',
+    deepAuto: 'Hosts came up empty — the automatic chain is taking over…',
+    deepAutoHuman: 'One step needs you — solve the challenge in the small window.',
+    deepAutoServer: 'The server is downloading', deepAutoReady: 'Download started', deepAutoError: 'The automatic chain stopped: ',
     deepFound: 'best files found', deepDownload: 'Download this file',
     nav_home: 'Downloads', nav_search: 'Search', nav_files: 'Files', nav_settings: 'Settings',
     searchPlaceholder: 'Search downloads and files',
@@ -3936,6 +3955,9 @@ const STRINGS = {
     deepDepthLabel: 'عمق جستجو', deepQuick: 'سریع', deepDeep: 'عمیق', deepDeeper: 'بسیار عمیق',
     deepEmpty: 'بنویس دنبال چه هستی — جستجو میان هاست‌های فایل می‌گردد و بهترین فایل‌های منطبق را پیدا می‌کند.',
     deepSearching: 'دارد هاست‌های فایل را می‌کاود…', deepWorking: 'دارد میان هاست‌های فایل دنبال فایل‌های واقعی می‌گردد — معمولاً ۲۰ تا ۶۰ ثانیه طول می‌کشد.', deepNoResults: 'چیزی برای دانلود پیدا نشد.',
+    deepAuto: 'هاست‌ها خالی برگشتند — زنجیرهٔ خودکار ادامه می‌دهد…',
+    deepAutoHuman: 'یک قدم دستی لازم است — چالش را در پنجرهٔ کوچک کامل کنید.',
+    deepAutoServer: 'سرور در حال دانلود است', deepAutoReady: 'دانلود آغاز شد', deepAutoError: 'زنجیرهٔ خودکار متوقف شد: ',
     deepFound: 'بهترین فایل پیدا شد', deepDownload: 'دانلود این فایل',
     nav_home: 'دانلودها', nav_search: 'جستجو', nav_files: 'فایل‌ها', nav_settings: 'تنظیمات',
     searchPlaceholder: 'جستجو در دانلودها و فایل‌ها',
@@ -6068,6 +6090,123 @@ function closeDownloadConfirm() {
   pendingDownload = null;
 }
 
+/* ------------------------------------------------------- automatic run chain */
+// When the research comes back empty the search does not dead-end: the
+// resolver's /run pipeline takes over in the background — sources are searched,
+// the best link is picked, resolved to a byte-confirmed direct URL, and the
+// download starts by itself. The one step that stays with the visitor is a
+// human challenge (a CAPTCHA, a bot check): the run's own small view opens in
+// the glass panel below, the answer continues the chain, and the page keeps
+// watching until the download is running.
+const deepRun = { generation: 0 };
+const waitMs = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// The resolver answers absolute /petros-download/api/... paths; the page talks
+// to the same service behind ./api/.
+function apiPath(absolute) {
+  return String(absolute || '').replace(/^\/petros-download\/api\//, './api/');
+}
+
+async function fetchJson(path) {
+  const response = await fetch(path + (path.includes('?') ? '&' : '?') + '_=' + Date.now(), { cache: 'no-store' });
+  return response.json().catch(() => null);
+}
+
+function hideRunView() {
+  const panel = $('#deepHuman');
+  const frame = $('#deepHumanFrame');
+  if (frame) frame.src = 'about:blank';
+  if (panel) panel.hidden = true;
+}
+
+function showRunView(id) {
+  const panel = $('#deepHuman');
+  const frame = $('#deepHumanFrame');
+  if (!panel || !frame) return;
+  if (frame.dataset.run === id && !panel.hidden) return;
+  frame.dataset.run = id;
+  frame.src = './api/view?id=' + encodeURIComponent(id);
+  panel.hidden = false;
+}
+
+// A video page's download runs on the server (yt-dlp + FFmpeg merge): the page
+// watches /status and pulls the finished file in through /merged, like any
+// other download, once the server has it.
+async function watchServerJob(jobId, filename, status, generation) {
+  const began = Date.now();
+  while (Date.now() - began < 1000 * 60 * 20 && deepRun.generation === generation) {
+    await waitMs(2000);
+    if (deepRun.generation !== generation) return;
+    const info = await fetchJson('./api/status?id=' + encodeURIComponent(jobId)).catch(() => null);
+    if (!info || !info.state) continue;
+    if (info.state === 'ready') {
+      deepState.asked = '';
+      startDownload('./api/merged?id=' + encodeURIComponent(jobId), filename || '');
+      return;
+    }
+    if (info.state === 'error') {
+      if (status) status.textContent = t('deepAutoError') + (info.error || '');
+      return;
+    }
+    if (info.state === 'needs_human') {
+      if (status) status.textContent = t('deepAutoHuman');
+      showRunView(jobId);
+      continue;
+    }
+    if (status) status.textContent = t('deepAutoServer') + ' ' + Math.round(info.pct || 0) + '%';
+  }
+}
+
+async function runAutomaticChain(query, status, generation) {
+  const started = await fetchJson('./api/run?q=' + encodeURIComponent(query)).catch(() => null);
+  if (!started || !started.id) {
+    if (status) status.textContent = t('deepNoResults');
+    return;
+  }
+  const began = Date.now();
+  while (Date.now() - began < 1000 * 200 && deepRun.generation === generation) {
+    await waitMs(2000);
+    if (deepRun.generation !== generation) return;
+    const snapshot = await fetchJson('./api/run?id=' + encodeURIComponent(started.id)).catch(() => null);
+    if (!snapshot || !snapshot.state) continue;
+    const steps = snapshot.steps || [];
+    if (snapshot.state === 'running') {
+      if (status) status.textContent = t('deepAuto') + ' ' + (steps[steps.length - 1] || '');
+      continue;
+    }
+    if (snapshot.state === 'needs_human') {
+      if (status) status.textContent = t('deepAutoHuman');
+      showRunView(snapshot.id);
+      continue;
+    }
+    hideRunView();
+    if (snapshot.state === 'started' && snapshot.result) {
+      // The chain's own words take over the empty region: the failure hint must
+      // not sit under a started download.
+      deepState.asked = '';
+      const result = snapshot.result;
+      const label = result.filename ? ' — ' + result.filename : '';
+      if (result.kind === 'video' && result.status) {
+        const jobId = new URLSearchParams(String(result.status).split('?')[1] || '').get('id') || '';
+        if (status) status.textContent = t('deepAutoServer') + label;
+        if (jobId) await watchServerJob(jobId, result.filename, status, generation);
+      } else {
+        if (status) status.textContent = t('deepAutoReady') + label;
+        startDownload(apiPath(result.url), result.filename || '');
+      }
+      return;
+    }
+    if (snapshot.state === 'error') {
+      if (status) status.textContent = t('deepAutoError') + (snapshot.error || '');
+      return;
+    }
+  }
+  if (deepRun.generation === generation) {
+    hideRunView();
+    if (status) status.textContent = t('deepNoResults');
+  }
+}
+
 async function runDeepResearch() {
   const input = $('#deepInput');
   const button = $('#deepBtn');
@@ -6080,6 +6219,9 @@ async function runDeepResearch() {
   deepState.busy = true;
   deepState.asked = query;
   deepState.results = [];
+  deepRun.generation += 1;
+  const generation = deepRun.generation;
+  hideRunView();
   if (button) button.disabled = true;
   const began = Date.now();
   const paintStatus = () => {
@@ -6099,12 +6241,21 @@ async function runDeepResearch() {
       return response.json().catch(() => null);
     });
     deepState.results = payload && Array.isArray(payload.results) ? payload.results : [];
-    if (status) {
-      if (payload && payload.error) status.textContent = String(payload.error);
-      else if (deepState.results.length) {
-        const took = Math.round(((payload && payload.took) || 0) / 100) / 10;
-        status.textContent = num(deepState.results.length) + ' ' + t('deepFound') + ' · ' + took + 's';
-      } else status.textContent = t('deepNoResults');
+    if (deepState.results.length) {
+      if (status) {
+        if (payload && payload.error) status.textContent = String(payload.error);
+        else {
+          const took = Math.round(((payload && payload.took) || 0) / 100) / 10;
+          status.textContent = num(deepState.results.length) + ' ' + t('deepFound') + ' · ' + took + 's';
+        }
+      }
+    } else {
+      // No file in the hosts: the automatic chain takes over from here — it
+      // searches again, picks the best link, and starts the download itself,
+      // opening its small view only when a human challenge stands in the way.
+      clearInterval(ticker);
+      await runAutomaticChain(query, status, generation);
+      return;
     }
   } catch {
     deepState.results = [];
