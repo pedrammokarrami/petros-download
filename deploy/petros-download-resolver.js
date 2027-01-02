@@ -336,6 +336,12 @@ async function resolveFilekeeper(target) {
     const page = await request(target, {
       headers: { "User-Agent": BROWSER_UA, Accept: "text/html", ...(cookies ? { Cookie: cookies } : {}) },
     });
+    // The host sometimes answers the page request itself with the redirect
+    // that used to come after the token post — follow it to the bytes.
+    if ([301, 302, 303, 307, 308].includes(page.status) && page.headers.location) {
+      const followed = await probeDirect(locationFrom(page.headers.location, target));
+      if (followed) return fileResult(followed, fileName || nameFromDirect(followed, fileNameFromPage("", target)));
+    }
     if (page.status !== 200) throw new Error(`filekeeper answered HTTP ${page.status}`);
     const fresh = [].concat(page.headers["set-cookie"] || []).map((cookie) => String(cookie).split(";")[0]).join("; ");
     if (fresh) cookies = fresh;
@@ -771,6 +777,12 @@ function learnRule(ctx, plan) {
 //   client  — the file is decrypted in the browser, so no server can fetch it
 const FMHY_HOSTS = [
   ["filekeeper.net", "builtin"],
+  ["romslab.com", "page"],
+  ["repacklab.com", "page"],
+  ["love-games1.net", "page"],
+  ["prosperopatches.com", "page"],
+  ["orbispatches.com", "page"],
+  ["pspkg.com", "page"],
   ["pixeldrain.com", "rewrite"],
   ["drive.google.com", "rewrite"],
   ["dropbox.com", "rewrite"],
@@ -1114,10 +1126,84 @@ function resolveWithYtdlp(target, timeoutMs = 120000) {
   });
 }
 
+// Game index sites (romslab, love-games1, prosperopatches and friends) do not
+// host the files themselves: their game page hands the visitor to a file host —
+// often filekeeper.net, whose builtin resolver lives here. Both hops are done
+// here, so one game page URL resolves straight to the file's direct link (and
+// a multi-part game to all its parts at once, in parallel).
+const GAME_INDEX_HOST =
+  /(^|\.)(romslab\.com|love-games1\.net|prosperopatches\.com|orbispatches\.com|repacklab\.com)$/i;
+
+async function resolveGameIndexPage(target) {
+  const page = await request(target, { headers: { "User-Agent": BROWSER_UA, Accept: "text/html" } });
+  if (page.status !== 200 || !page.body) return null;
+  const html = page.body;
+  const ownHost = new URL(target).hostname.toLowerCase().replace(/^www\./, "");
+  const wanted = [];
+  for (const match of html.matchAll(/href="(https?:\/\/[^"]+)"/gi)) {
+    const href = match[1].replace(/&amp;/g, "&");
+    let linkHost = "";
+    try {
+      linkHost = new URL(href).hostname.toLowerCase().replace(/^www\./, "");
+    } catch {
+      continue;
+    }
+    if (linkHost === ownHost) continue;
+    const isFileLink = FILE_EXT.test(href.split("?")[0]);
+    const isFileHostPage = FILE_HOST_LINK.test(linkHost) || /(^|\.)filekeeper\.net$/.test(linkHost);
+    if (!isFileLink && !isFileHostPage) continue;
+    if (!wanted.includes(href)) wanted.push(href);
+    if (wanted.length >= 20) break;
+  }
+  if (!wanted.length) return null;
+  const answers = await Promise.all(
+    wanted.map(async (link) => {
+      let linkHost = "";
+      try {
+        linkHost = new URL(link).hostname.toLowerCase().replace(/^www\./, "");
+      } catch {
+        return null;
+      }
+      if (/(^|\.)filekeeper\.net$/.test(linkHost)) {
+        try {
+          return await resolveFilekeeper(link);
+        } catch {
+          return null;
+        }
+      }
+      const direct = await probeDirect(link);
+      if (direct) return fileResult(direct, nameFromDirect(direct, fileNameFromPage(html, target)));
+      try {
+        return await resolveDownloadPage(link, false);
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const good = answers.filter(Boolean);
+  if (!good.length) {
+    // The page clearly names its file links, so this is a link problem, not a
+    // reason to fall through and hand back a trailer instead of the game.
+    return { error: "the game page's file links could not be resolved (" + wanted[0].slice(0, 120) + ")" };
+  }
+  const [first, ...rest] = good;
+  return {
+    ...first,
+    parts: good.map((part) => ({ url: part.url, direct: part.direct || "", name: part.filename || "" })),
+  };
+}
+
 async function resolveAny(target, wantAi) {
   const host = new URL(target).hostname.toLowerCase();
   if (/(^|\.)(youtube\.com|youtu\.be)$/i.test(host)) return resolveWithYtdlp(target);
   if (/(^|\.)filekeeper\.net$/.test(host) && !wantAi) return resolveFilekeeper(target);
+  if (GAME_INDEX_HOST.test(host)) {
+    const fromIndex = await resolveGameIndexPage(target);
+    if (fromIndex) {
+      if (fromIndex.error) throw new Error(fromIndex.error);
+      return fromIndex;
+    }
+  }
   try {
     const known = await resolveKnownHost(target);
     if (known && known.url) {
@@ -2216,7 +2302,7 @@ async function catalogSites(query) {
   const text = await askAiText(
     "You find console game catalog pages that host downloadable game files. Answer with JSON only.",
     "The visitor wants files for: <request>" + query + "</request>\n" +
-      "Name at most 4 catalog PRODUCT pages (the page of the game itself, not a search or home page) on console catalogs such as pspkg.com and similar PS5/PS4/PS3/Switch/Xbox PKG, ISO and NSP catalogs, that would list the files for this request. Only pages you are confident exist.\n" +
+      "Name at most 4 catalog PRODUCT pages (the page of the game itself, not a search or home page) on console and game catalogs such as romslab.com, love-games1.net, prosperopatches.com, orbispatches.com, repacklab.com, pspkg.com and similar PS5/PS4/PS3/Switch/Xbox/PC PKG, ISO, NSP and repack catalogs, that would list the files for this request. Only pages you are confident exist.\n" +
       'Answer with a JSON array of {"title": "<page title>", "url": "https://..."} only.',
     9000,
     500,
