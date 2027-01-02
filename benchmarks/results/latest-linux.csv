@@ -1,11 +1,11 @@
 scenario,connections,size_bytes,elapsed_ms,avg_mb_s,peak_mb_s,verified,note
 engine_startup,0,0,0.8,0.00,0.00,true,new engine, in-memory database
-ude,1,2097152,21.1,94.63,0.00,true,engine download, sha256 verified
-ude,4,2097152,21.3,94.06,0.00,true,engine download, sha256 verified
-ude,1,8388608,63.6,125.88,0.00,true,engine download, sha256 verified
-ude,4,8388608,62.6,127.78,0.00,true,engine download, sha256 verified
-curl,1,2097152,7.1,282.45,0.00,true,curl -sS
-curl,1,8388608,11.6,688.65,0.00,true,curl -sS
-aria2c,1,2097152,22.5,89.06,0.00,true,aria2c single connection
-aria2c,1,8388608,64.3,124.40,0.00,true,aria2c single connection
-process,0,0,0.0,0.00,0.00,true,peak_rss_mb=19.0
+ude,1,2097152,21.0,95.27,0.00,true,engine download, sha256 verified
+ude,4,2097152,21.7,92.18,0.00,true,engine download, sha256 verified
+ude,1,8388608,21.1,379.58,0.00,true,engine download, sha256 verified
+ude,4,8388608,21.7,369.29,0.00,true,engine download, sha256 verified
+curl,1,2097152,7.7,260.46,0.00,true,curl -sS
+curl,1,8388608,12.9,620.47,0.00,true,curl -sS
+aria2c,1,2097152,19.5,102.74,0.00,true,aria2c single connection
+aria2c,1,8388608,29.9,267.38,0.00,true,aria2c single connection
+process,0,0,0.0,0.00,0.00,true,peak_rss_mb=19.6
